@@ -13,6 +13,8 @@ import 'package:bismillah_constructions/mobile/features/common/searchable_list.d
 import 'package:bismillah_constructions/mobile/features/common/date_range_bar.dart';
 import 'package:bismillah_constructions/mobile/features/common/ledger_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/trial_balance_card.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transaction_history_screen.dart';
 import 'package:bismillah_constructions/shared/core/export/csv_export.dart';
 import 'package:bismillah_constructions/shared/core/export/pdf_generator.dart';
 
@@ -173,6 +175,8 @@ class _WageLedgerScreenState extends ConsumerState<WageLedgerScreen> {
 
       final firstCreated = pair.first.createdAt;
 
+      final txnId = pair.first.transactionId;
+
       if (hasLabour && hasPayable) {
         // Labour on credit — wages incurred, balance goes up.
         final labour = pair.firstWhere(
@@ -180,6 +184,7 @@ class _WageLedgerScreenState extends ConsumerState<WageLedgerScreen> {
         final amount = labour.debit;
         running += amount;
         out.add(LedgerRow(
+          transactionId: txnId,
           date: firstCreated,
           memo: labour.description ?? 'Labour on credit',
           debit: amount, // wages
@@ -194,6 +199,7 @@ class _WageLedgerScreenState extends ConsumerState<WageLedgerScreen> {
             (r) => r.accountId == Accounts.labourCosts.id);
         final amount = labour.debit;
         out.add(LedgerRow(
+          transactionId: txnId,
           date: firstCreated,
           memo: labour.description ?? 'Labour paid in cash',
           debit: amount, // wages
@@ -207,6 +213,7 @@ class _WageLedgerScreenState extends ConsumerState<WageLedgerScreen> {
         final amount = payable.debit;
         running -= amount;
         out.add(LedgerRow(
+          transactionId: txnId,
           date: firstCreated,
           memo: payable.description ?? 'Settlement',
           debit: 0,
@@ -329,6 +336,26 @@ class _WageLedgerScreenState extends ConsumerState<WageLedgerScreen> {
             creditHeader: 'Paid',
             balanceHeader: 'Owed',
             emptyMessage: 'No wage activity for this worker in the period.',
+            onRowTap: (txnId) async {
+              final ledger = await ref.read(ledgerRepoProvider.future);
+              final entries = await ledger.entriesForTransaction(txnId);
+              final cashIds =
+                  Set<String>.from(await ledger.cashLikeAccountIds());
+              final kind = inferTxnKind(entries, cashIds);
+              if (context.mounted) {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TransactionFormScreen(
+                      kind: kind,
+                      editingTxnId: txnId,
+                    ),
+                  ),
+                );
+                ref.invalidate(_workerEntriesProvider);
+                bumpLedger(ref);
+              }
+            },
             headerBelowTitle: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

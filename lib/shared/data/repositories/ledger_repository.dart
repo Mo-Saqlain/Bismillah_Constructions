@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
@@ -8,7 +9,7 @@ import 'package:bismillah_constructions/shared/data/db/local_db.dart';
 import 'package:bismillah_constructions/shared/data/models/change_log.dart';
 import 'package:bismillah_constructions/shared/data/models/journal_entry.dart';
 import 'package:bismillah_constructions/shared/data/models/material_escalation.dart';
-import 'package:bismillah_constructions/shared/data/models/material_item.dart' show resolveMaterialLabel;
+import 'package:bismillah_constructions/shared/data/models/material_item.dart';
 
 // Result classes (CashFlowSummary, IncomeFigures, AgingReport, etc.)
 // live in this part file so the main repository file stays focused on
@@ -659,6 +660,168 @@ class LedgerRepository {
             timestamp: now,
           ).toMap());
     });
+    _fireCommit();
+  }
+
+  /// Get all journal entries for a given transaction ID.
+  Future<List<JournalEntry>> entriesForTransaction(String transactionId) async {
+    final rows = await _db.query(
+      'journal_entries',
+      where: 'transaction_id = ?',
+      whereArgs: [transactionId],
+    );
+    return rows.map(JournalEntry.fromMap).toList();
+  }
+
+  /// Get material inventory item for a given transaction ID.
+  Future<MaterialItem?> materialItemForTransaction(String transactionId) async {
+    final rows = await _db.query(
+      'material_inventory',
+      where: 'transaction_id = ? AND is_deleted = 0',
+      whereArgs: [transactionId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return MaterialItem.fromMap(rows.first);
+  }
+
+  /// Update/Edit an existing transaction.
+  /// Replaces debit and credit rows atomically in `journal_entries` and updates
+  /// `material_inventory` (if material buy/counter) while maintaining full
+  /// audit trace in `change_log`.
+  Future<void> updateTransaction({
+    required String transactionId,
+    required Account debitAccount,
+    required Account creditAccount,
+    required double amount,
+    String? projectId,
+    String? supplierId,
+    String? description,
+    DateTime? createdAt,
+    String? materialType,
+    double? quantity,
+    MaterialUnit? unit,
+  }) async {
+    if (amount <= 0) {
+      throw ArgumentError('Amount must be positive (got $amount).');
+    }
+    final existingRows = await entriesForTransaction(transactionId);
+    if (existingRows.isEmpty) {
+      throw ArgumentError('Transaction $transactionId not found.');
+    }
+
+    final now = (createdAt ?? DateTime.now()).toUtc();
+    final dev = await _deviceId();
+    final user = await _activeUsername();
+
+    await _db.transaction((txn) async {
+      final oldJournals = await txn.query(
+        'journal_entries',
+        where: 'transaction_id = ?',
+        whereArgs: [transactionId],
+      );
+
+      final debitId =
+          existingRows.firstWhereOrNull((e) => e.debit > 0)?.id ?? _uuid.v4();
+      final creditId =
+          existingRows.firstWhereOrNull((e) => e.credit > 0)?.id ?? _uuid.v4();
+
+      await txn.delete(
+        'journal_entries',
+        where: 'transaction_id = ?',
+        whereArgs: [transactionId],
+      );
+
+      final debitRow = JournalEntry(
+        id: debitId,
+        transactionId: transactionId,
+        accountId: debitAccount.id,
+        projectId: projectId,
+        supplierId: supplierId,
+        debit: amount,
+        credit: 0,
+        description: description,
+        createdAt: now,
+      ).toMap();
+
+      final creditRow = JournalEntry(
+        id: creditId,
+        transactionId: transactionId,
+        accountId: creditAccount.id,
+        projectId: projectId,
+        supplierId: supplierId,
+        debit: 0,
+        credit: amount,
+        description: description,
+        createdAt: now,
+      ).toMap();
+
+      await txn.insert('journal_entries', debitRow);
+      await txn.insert('journal_entries', creditRow);
+
+      final existingMatRows = await txn.query(
+        'material_inventory',
+        where: 'transaction_id = ?',
+        whereArgs: [transactionId],
+      );
+
+      if (materialType != null &&
+          materialType.isNotEmpty &&
+          projectId != null) {
+        final bool hasQty = quantity != null && quantity > 0;
+        final matId = existingMatRows.isNotEmpty
+            ? existingMatRows.first['id'] as String
+            : _uuid.v4();
+
+        await txn.delete(
+          'material_inventory',
+          where: 'transaction_id = ?',
+          whereArgs: [transactionId],
+        );
+
+        final itemMap = {
+          'id': matId,
+          'project_id': projectId,
+          'supplier_id': supplierId,
+          'transaction_id': transactionId,
+          'material_type': materialType,
+          'unit': (unit ?? MaterialUnit.lump).name,
+          'quantity': hasQty ? quantity : null,
+          'rate': hasQty ? amount / quantity : null,
+          'total_cost': amount,
+          'txn_type': MaterialTxnType.purchase.name,
+          'created_at': now.toIso8601String(),
+          'is_deleted': 0,
+          'deleted_at': null,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        };
+        await txn.insert('material_inventory', itemMap);
+      } else if (existingMatRows.isNotEmpty &&
+          (materialType == null || materialType.isEmpty)) {
+        await txn.delete(
+          'material_inventory',
+          where: 'transaction_id = ?',
+          whereArgs: [transactionId],
+        );
+      }
+
+      await txn.insert(
+        'change_log',
+        ChangeLog(
+          id: _uuid.v4(),
+          entityType: 'journal_entry',
+          entityId: transactionId,
+          action: ChangeAction.edit,
+          originalData: jsonEncode(oldJournals),
+          newData: jsonEncode([debitRow, creditRow]),
+          note: 'Updated transaction $transactionId',
+          deviceId: dev,
+          username: user,
+          timestamp: now,
+        ).toMap(),
+      );
+    });
+
     _fireCommit();
   }
 

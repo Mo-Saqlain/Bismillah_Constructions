@@ -10,6 +10,8 @@ import 'package:bismillah_constructions/mobile/features/common/date_range_bar.da
 import 'package:bismillah_constructions/mobile/features/common/ledger_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_list.dart';
 import 'package:bismillah_constructions/mobile/features/common/trial_balance_card.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transaction_history_screen.dart';
 import 'package:bismillah_constructions/shared/core/export/csv_export.dart';
 import 'package:bismillah_constructions/shared/core/export/pdf_generator.dart';
 
@@ -86,6 +88,7 @@ class _BankLedgerScreenState extends ConsumerState<BankLedgerScreen> {
     return entries.map((r) {
       running += r.debit - r.credit;
       return LedgerRow(
+        transactionId: r.transactionId,
         date: r.createdAt,
         memo: r.description ?? '—',
         debit: r.debit,
@@ -190,6 +193,26 @@ class _BankLedgerScreenState extends ConsumerState<BankLedgerScreen> {
             debitHeader: 'Dr (in)',
             creditHeader: 'Cr (out)',
             emptyMessage: 'No transactions for this account in the period.',
+            onRowTap: (txnId) async {
+              final ledger = await ref.read(ledgerRepoProvider.future);
+              final entries = await ledger.entriesForTransaction(txnId);
+              final cashIds =
+                  Set<String>.from(await ledger.cashLikeAccountIds());
+              final kind = inferTxnKind(entries, cashIds);
+              if (context.mounted) {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TransactionFormScreen(
+                      kind: kind,
+                      editingTxnId: txnId,
+                    ),
+                  ),
+                );
+                ref.invalidate(_bankEntriesProvider);
+                bumpLedger(ref);
+              }
+            },
             headerBelowTitle: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

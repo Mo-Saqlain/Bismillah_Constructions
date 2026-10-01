@@ -7,6 +7,7 @@ import 'package:bismillah_constructions/shared/core/theme.dart';
 /// for computing [balance] (the sign convention varies by ledger — debits
 /// increase a bank balance but credits increase a supplier payable).
 class LedgerRow {
+  final String? transactionId;
   final DateTime date;
   final String memo;
   final double debit;
@@ -14,6 +15,7 @@ class LedgerRow {
   final double balance;
 
   const LedgerRow({
+    this.transactionId,
     required this.date,
     required this.memo,
     required this.debit,
@@ -43,6 +45,7 @@ class LedgerView extends StatelessWidget {
     this.signedTotal = false,
     this.invertColorSign = false,
     this.headerBelowTitle,
+    this.onRowTap,
   });
 
   /// Column header for the memo / description column. Defaults to
@@ -89,6 +92,7 @@ class LedgerView extends StatelessWidget {
   final String creditHeader;
   final String balanceHeader;
   final String emptyMessage;
+  final void Function(String transactionId)? onRowTap;
 
   @override
   Widget build(BuildContext context) {
@@ -133,43 +137,53 @@ class LedgerView extends StatelessWidget {
                   ),
                   const Divider(),
                   ...rows.map(
-                    (r) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        // Top-align so a multi-line memo (shown in full)
-                        // reads next to the date/amounts instead of pushing
-                        // them to the vertical centre of a tall row.
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _C(fmtDate(r.date), flex: 3),
-                          _C(r.memo, flex: 5, wrap: true),
-                          _C(
-                            r.debit > 0 ? fmtMoney(r.debit) : '',
-                            flex: 2,
-                            right: true,
-                          ),
-                          _C(
-                            r.credit > 0 ? fmtMoney(r.credit) : '',
-                            flex: 2,
-                            right: true,
-                          ),
-                          _C(
-                            signedTotal
-                                ? fmtSignedMoney(r.balance)
-                                : fmtMoney(r.balance),
-                            flex: 3,
-                            right: true,
-                            bold: true,
-                            color: signedTotal
-                                ? BalanceColors.signed(
-                                    context,
-                                    invertColorSign ? -r.balance : r.balance,
-                                  )
-                                : null,
-                          ),
-                        ],
-                      ),
-                    ),
+                    (r) {
+                      final content = Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          // Top-align so a multi-line memo (shown in full)
+                          // reads next to the date/amounts instead of pushing
+                          // them to the vertical centre of a tall row.
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _C(fmtDate(r.date), flex: 3),
+                            _C(r.memo, flex: 5, wrap: true),
+                            _C(
+                              r.debit > 0 ? fmtMoney(r.debit) : '',
+                              flex: 2,
+                              right: true,
+                            ),
+                            _C(
+                              r.credit > 0 ? fmtMoney(r.credit) : '',
+                              flex: 2,
+                              right: true,
+                            ),
+                            _C(
+                              signedTotal
+                                  ? fmtSignedMoney(r.balance)
+                                  : fmtMoney(r.balance),
+                              flex: 3,
+                              right: true,
+                              bold: true,
+                              color: signedTotal
+                                  ? BalanceColors.signed(
+                                      context,
+                                      invertColorSign ? -r.balance : r.balance,
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (r.transactionId != null && onRowTap != null) {
+                        return InkWell(
+                          onTap: () => onRowTap!(r.transactionId!),
+                          child: content,
+                        );
+                      }
+                      return content;
+                    },
                   ),
                   const Divider(thickness: 1.5),
                   Padding(

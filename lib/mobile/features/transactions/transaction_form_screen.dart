@@ -17,8 +17,14 @@ import 'package:bismillah_constructions/mobile/features/manage/labour_types_scre
 import 'package:bismillah_constructions/mobile/features/manage/material_types_screen.dart';
 
 class TransactionFormScreen extends ConsumerStatefulWidget {
-  const TransactionFormScreen({super.key, required this.kind, this.onSaved});
+  const TransactionFormScreen({
+    super.key,
+    required this.kind,
+    this.editingTxnId,
+    this.onSaved,
+  });
   final TxnKind kind;
+  final String? editingTxnId;
 
   /// When provided (desktop embeds the form as an inline sub-tab rather than
   /// a pushed route), this is called after a successful save INSTEAD of
@@ -47,6 +53,7 @@ class _TransactionFormScreenState
   String? _labourTypeName;
   DateTime _selectedDate = DateTime.now();
   bool _saving = false;
+  bool _loadingTxn = false;
 
   /// When the user ticks "Counter purchase" on the Material Buy form, the
   /// posting switches from `postMaterialBuy` (Dr Material Costs / Cr
@@ -54,6 +61,63 @@ class _TransactionFormScreenState
   /// Cash|Bank). No supplier is attached; the cash-like account is asked
   /// for instead.
   bool _counterPurchase = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.editingTxnId != null) {
+      _loadExistingTxn();
+    }
+  }
+
+  Future<void> _loadExistingTxn() async {
+    setState(() => _loadingTxn = true);
+    try {
+      final ledger = await ref.read(ledgerRepoProvider.future);
+      final entries = await ledger.entriesForTransaction(widget.editingTxnId!);
+      if (entries.isEmpty) return;
+
+      final dr = entries.firstWhereOrNull((e) => e.debit > 0) ?? entries.first;
+      final cr = entries.firstWhereOrNull((e) => e.credit > 0) ?? entries.last;
+
+      final drAcct = Accounts.byId(dr.accountId);
+      final crAcct = Accounts.byId(cr.accountId);
+
+      _amountCtrl.text = fmtNumber(dr.debit);
+      _descCtrl.text = dr.description ?? '';
+      _projectId = dr.projectId;
+      _supplierId = dr.supplierId;
+      _selectedDate = dr.createdAt.toLocal();
+
+      final cashLikeIds = await ledger.cashLikeAccountIds();
+
+      if (cashLikeIds.contains(crAcct.id)) {
+        _cashLike = crAcct;
+      } else if (cashLikeIds.contains(drAcct.id)) {
+        _cashLike = drAcct;
+      }
+
+      if (_isWalletTransfer) {
+        if (cashLikeIds.contains(drAcct.id)) _transferTo = drAcct;
+        if (cashLikeIds.contains(crAcct.id)) _cashLike = crAcct;
+      }
+
+      if (_isMaterialBuy) {
+        final matItem = await ledger.materialItemForTransaction(widget.editingTxnId!);
+        if (matItem != null) {
+          _materialType = matItem.materialType;
+          if (matItem.quantity != null) {
+            _quantityCtrl.text = matItem.quantity.toString();
+          }
+        }
+        if (_supplierId == null && _cashLike != null) {
+          _counterPurchase = true;
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _loadingTxn = false);
+    }
+  }
 
   TxnKind get _k => widget.kind;
   bool get _isMaterialBuy => _k == TxnKind.materialBuy;
@@ -172,34 +236,56 @@ class _TransactionFormScreenState
           // quantity / per-unit rate the user entered. The difference is
           // just the credit side: Supplier Payables (credit) vs Cash/Bank
           // (counter purchase).
-          if (_counterPurchase) {
-            txnId = await ledger.postMaterialCounter(
-                amount: amount,
-                projectId: _projectId!,
-                paidFrom: _cashLike!,
-                description: fullMemo,
-                createdAt: _selectedDate);
+          if (widget.editingTxnId != null) {
+            final drAcct = Accounts.materialCosts;
+            final crAcct =
+                _counterPurchase ? _cashLike! : Accounts.supplierPayables;
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: drAcct,
+              creditAccount: crAcct,
+              amount: amount,
+              projectId: _projectId,
+              supplierId: _counterPurchase ? null : _supplierId,
+              description: fullMemo,
+              createdAt: _selectedDate,
+              materialType: _materialType,
+              quantity: qty,
+              unit: selType?.uom != null
+                  ? MaterialUnitX.fromDb(selType!.uom!)
+                  : null,
+            );
+            txnId = widget.editingTxnId!;
           } else {
-            txnId = await ledger.postMaterialBuy(
-                amount: amount,
-                projectId: _projectId!,
-                supplierId: _supplierId!,
-                description: fullMemo,
-                createdAt: _selectedDate);
+            if (_counterPurchase) {
+              txnId = await ledger.postMaterialCounter(
+                  amount: amount,
+                  projectId: _projectId!,
+                  paidFrom: _cashLike!,
+                  description: fullMemo,
+                  createdAt: _selectedDate);
+            } else {
+              txnId = await ledger.postMaterialBuy(
+                  amount: amount,
+                  projectId: _projectId!,
+                  supplierId: _supplierId!,
+                  description: fullMemo,
+                  createdAt: _selectedDate);
+            }
+            final entityRepo = await ref.read(entityRepoProvider.future);
+            await entityRepo.logMaterialPurchase(
+              projectId: _projectId!,
+              supplierId: _counterPurchase ? null : _supplierId,
+              transactionId: txnId,
+              materialType: _materialType!,
+              price: amount,
+              quantity: qty,
+              unit: selType?.uom != null
+                  ? MaterialUnitX.fromDb(selType!.uom!)
+                  : null,
+              createdAt: _selectedDate,
+            );
           }
-          final entityRepo = await ref.read(entityRepoProvider.future);
-          await entityRepo.logMaterialPurchase(
-            projectId: _projectId!,
-            supplierId: _counterPurchase ? null : _supplierId,
-            transactionId: txnId,
-            materialType: _materialType!,
-            price: amount,
-            quantity: qty,
-            unit: selType?.uom != null
-                ? MaterialUnitX.fromDb(selType!.uom!)
-                : null,
-            createdAt: _selectedDate,
-          );
         case TxnKind.materialCounter:
           throw StateError(
               'Use Material Buy with the counter-purchase toggle.');
@@ -209,13 +295,28 @@ class _TransactionFormScreenState
               _labourTypeName!,
             ?desc,
           ].join(' · ');
-          txnId = await ledger.postLabourPayment(
+          final fullDesc = memo.isEmpty ? null : memo;
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: Accounts.labourCosts,
+              creditAccount: _cashLike!,
               amount: amount,
-              projectId: _projectId!,
-              supplierId: _supplierId!,
-              paidFrom: _cashLike!,
-              description: memo.isEmpty ? null : memo,
-              createdAt: _selectedDate);
+              projectId: _projectId,
+              supplierId: _supplierId,
+              description: fullDesc,
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postLabourPayment(
+                amount: amount,
+                projectId: _projectId!,
+                supplierId: _supplierId!,
+                paidFrom: _cashLike!,
+                description: fullDesc,
+                createdAt: _selectedDate);
+          }
         case TxnKind.labourCredit:
           final n = int.tryParse(_workerCountCtrl.text.trim());
           final memo = [
@@ -224,47 +325,127 @@ class _TransactionFormScreenState
             if (n != null && n > 0) '$n worker${n == 1 ? '' : 's'}',
             ?desc,
           ].join(' · ');
-          txnId = await ledger.postLabourCredit(
+          final fullDesc = memo.isEmpty ? null : memo;
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: Accounts.labourCosts,
+              creditAccount: Accounts.supplierPayables,
               amount: amount,
-              projectId: _projectId!,
-              supplierId: _supplierId!,
-              description: memo.isEmpty ? null : memo,
-              createdAt: _selectedDate);
+              projectId: _projectId,
+              supplierId: _supplierId,
+              description: fullDesc,
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postLabourCredit(
+                amount: amount,
+                projectId: _projectId!,
+                supplierId: _supplierId!,
+                description: fullDesc,
+                createdAt: _selectedDate);
+          }
         case TxnKind.supplierPay:
-          txnId = await ledger.postSupplierPay(
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: Accounts.supplierPayables,
+              creditAccount: _cashLike!,
               amount: amount,
-              supplierId: _supplierId!,
-              paidFrom: _cashLike!,
+              projectId: _projectId,
+              supplierId: _supplierId,
+              description: desc,
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postSupplierPay(
+                amount: amount,
+                supplierId: _supplierId!,
+                paidFrom: _cashLike!,
+                projectId: _projectId,
+                description: desc,
+                createdAt: _selectedDate);
+          }
+        case TxnKind.receiveFromProject:
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: _cashLike!,
+              creditAccount: Accounts.projectRevenue,
+              amount: amount,
               projectId: _projectId,
               description: desc,
-              createdAt: _selectedDate);
-        case TxnKind.receiveFromProject:
-          txnId = await ledger.postReceiveFromProject(
-              amount: amount,
-              projectId: _projectId!,
-              receivedInto: _cashLike!,
-              description: desc,
-              createdAt: _selectedDate);
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postReceiveFromProject(
+                amount: amount,
+                projectId: _projectId!,
+                receivedInto: _cashLike!,
+                description: desc,
+                createdAt: _selectedDate);
+          }
         case TxnKind.walletTransfer:
-          txnId = await ledger.postWalletTransfer(
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: _transferTo!,
+              creditAccount: _cashLike!,
               amount: amount,
-              from: _cashLike!,
-              to: _transferTo!,
-              description: desc,
-              createdAt: _selectedDate);
+              description:
+                  desc ?? 'Transfer ${_cashLike!.name} → ${_transferTo!.name}',
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postWalletTransfer(
+                amount: amount,
+                from: _cashLike!,
+                to: _transferTo!,
+                description: desc,
+                createdAt: _selectedDate);
+          }
         case TxnKind.personalDraw:
-          txnId = await ledger.postPersonalDraw(
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: Accounts.personalDraw,
+              creditAccount: _cashLike!,
               amount: amount,
-              paidFrom: _cashLike!,
               description: desc,
-              createdAt: _selectedDate);
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postPersonalDraw(
+                amount: amount,
+                paidFrom: _cashLike!,
+                description: desc,
+                createdAt: _selectedDate);
+          }
         case TxnKind.serviceFee:
-          txnId = await ledger.postServiceFee(
+          if (widget.editingTxnId != null) {
+            await ledger.updateTransaction(
+              transactionId: widget.editingTxnId!,
+              debitAccount: _cashLike!,
+              creditAccount: Accounts.serviceFeeIncome,
               amount: amount,
-              projectId: _projectId!,
-              receivedInto: _cashLike!,
+              projectId: _projectId,
               description: desc,
-              createdAt: _selectedDate);
+              createdAt: _selectedDate,
+            );
+            txnId = widget.editingTxnId!;
+          } else {
+            txnId = await ledger.postServiceFee(
+                amount: amount,
+                projectId: _projectId!,
+                receivedInto: _cashLike!,
+                description: desc,
+                createdAt: _selectedDate);
+          }
       }
       assert(txnId.isNotEmpty);
 
@@ -274,7 +455,13 @@ class _TransactionFormScreenState
       svc.syncNow();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${_k.label} saved')),
+        SnackBar(
+          content: Text(
+            widget.editingTxnId != null
+                ? '${_k.label} updated'
+                : '${_k.label} saved',
+          ),
+        ),
       );
       // Offer to WhatsApp a confirmation to the counterparty (supplier for
       // material/labour/supplier-pay, the project's client for receipts).
@@ -405,10 +592,16 @@ class _TransactionFormScreenState
     final materialTypes = ref.watch(materialTypesProvider);
     final labourTypes = ref.watch(labourTypesProvider);
 
+    final titleText = widget.editingTxnId != null
+        ? 'Edit ${_k.label}'
+        : _k.label;
+
     return Scaffold(
-      appBar: AppBar(title: Text(_k.label)),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      appBar: AppBar(title: Text(titleText)),
+      body: _loadingTxn
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
         child: Form(
           key: _formKey,
           child: Column(
@@ -767,7 +960,13 @@ class _TransactionFormScreenState
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check),
-                label: Text(_saving ? 'Saving…' : 'Save Transaction'),
+                label: Text(
+                  _saving
+                      ? 'Saving…'
+                      : (widget.editingTxnId != null
+                          ? 'Update Transaction'
+                          : 'Save Transaction'),
+                ),
               ),
               const SizedBox(height: 12),
               const _OfflineNote(),

@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import 'package:bismillah_constructions/shared/data/models/journal_entry.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/date_range_bar.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
 
 class TransactionHistoryScreen extends ConsumerStatefulWidget {
   const TransactionHistoryScreen({super.key});
@@ -286,6 +288,42 @@ class _TransactionHistoryScreenState
         child: SingleChildScrollView(
           child: Wrap(
             children: [
+              if (!isDeleted)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined, color: Colors.blue),
+                  title: const Text('Edit Transaction'),
+                  subtitle: const Text(
+                    'Modify amount, date, description, project, or party',
+                  ),
+                  onTap: () async {
+                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    try {
+                      final ledger = await ref.read(ledgerRepoProvider.future);
+                      final entries =
+                          await ledger.entriesForTransaction(txnId);
+                      final cashIds =
+                          Set<String>.from(await ledger.cashLikeAccountIds());
+                      final kind = inferTxnKind(entries, cashIds);
+
+                      if (context.mounted) {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => TransactionFormScreen(
+                              kind: kind,
+                              editingTxnId: txnId,
+                            ),
+                          ),
+                        );
+                        bumpLedger(ref);
+                      }
+                    } catch (e) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Failed to open editor: $e')),
+                      );
+                    }
+                  },
+                ),
               // Hard delete (permanent) is available for all entries (active, reversed, or soft-deleted)
               ListTile(
                 leading: const Icon(Icons.delete_forever, color: Colors.red),
@@ -404,4 +442,39 @@ class _TransactionHistoryScreenState
       ),
     );
   }
+}
+
+TxnKind inferTxnKind(List<JournalEntry> entries, Set<String> cashLikeIds) {
+  if (entries.isEmpty) return TxnKind.materialBuy;
+  final dr = entries.firstWhereOrNull((e) => e.debit > 0) ?? entries.first;
+  final cr = entries.firstWhereOrNull((e) => e.credit > 0) ?? entries.last;
+
+  final drId = dr.accountId;
+  final crId = cr.accountId;
+
+  if (drId == Accounts.materialCosts.id) {
+    if (crId == Accounts.supplierPayables.id) return TxnKind.materialBuy;
+    if (cashLikeIds.contains(crId)) return TxnKind.materialBuy;
+  }
+  if (drId == Accounts.labourCosts.id) {
+    if (crId == Accounts.supplierPayables.id) return TxnKind.labourCredit;
+    if (cashLikeIds.contains(crId)) return TxnKind.labourPayment;
+  }
+  if (drId == Accounts.supplierPayables.id && cashLikeIds.contains(crId)) {
+    return TxnKind.supplierPay;
+  }
+  if (cashLikeIds.contains(drId) && crId == Accounts.projectRevenue.id) {
+    return TxnKind.receiveFromProject;
+  }
+  if (cashLikeIds.contains(drId) && cashLikeIds.contains(crId)) {
+    return TxnKind.walletTransfer;
+  }
+  if (drId == Accounts.personalDraw.id && cashLikeIds.contains(crId)) {
+    return TxnKind.personalDraw;
+  }
+  if (cashLikeIds.contains(drId) && crId == Accounts.serviceFeeIncome.id) {
+    return TxnKind.serviceFee;
+  }
+
+  return TxnKind.materialBuy;
 }
