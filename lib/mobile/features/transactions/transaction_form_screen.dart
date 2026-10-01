@@ -83,7 +83,8 @@ class _TransactionFormScreenState
       final drAcct = Accounts.byId(dr.accountId);
       final crAcct = Accounts.byId(cr.accountId);
 
-      _amountCtrl.text = fmtNumber(dr.debit);
+      _amountCtrl.text =
+          dr.debit % 1 == 0 ? dr.debit.toInt().toString() : dr.debit.toString();
       _descCtrl.text = dr.description ?? '';
       _projectId = dr.projectId;
       _supplierId = dr.supplierId;
