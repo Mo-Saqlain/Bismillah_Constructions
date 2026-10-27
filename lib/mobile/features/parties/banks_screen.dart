@@ -208,10 +208,21 @@ class _BanksScreenState extends ConsumerState<BanksScreen> {
   }
 
 
-  void _showBankForm(BuildContext context, WidgetRef ref, {Bank? existing}) {
+  Future<void> _showBankForm(BuildContext context, WidgetRef ref, {Bank? existing}) async {
+    final ledger = await ref.read(ledgerRepoProvider.future);
+    final double? initialOpening = existing != null
+        ? await ledger.getBankOpeningBalance(existing.id)
+        : null;
+
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final acctCtrl = TextEditingController(text: existing?.accountNo ?? '');
-    final openingCtrl = TextEditingController();
+    final openingCtrl = TextEditingController(
+      text: initialOpening == null || initialOpening == 0
+          ? ''
+          : moneyInputText(initialOpening),
+    );
+
+    if (!context.mounted) return;
 
     showModalBottomSheet<void>(
       context: context,
@@ -250,40 +261,36 @@ class _BanksScreenState extends ConsumerState<BanksScreen> {
                 decoration: const InputDecoration(
                     labelText: 'Account / wallet number (optional)'),
               ),
-              if (existing == null) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: openingCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Opening balance (optional)',
-                    prefixText: 'Rs ',
-                    helperText:
-                        'Posts Dr Bank / Cr Owner\'s Equity so the books stay balanced',
-                  ),
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                    const ThousandsSeparatorInputFormatter(),
-                  ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: openingCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Opening balance (optional)',
+                  prefixText: 'Rs ',
+                  helperText:
+                      'Posts Dr Bank / Cr Owner\'s Equity so the books stay balanced',
                 ),
-              ],
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  const ThousandsSeparatorInputFormatter(),
+                ],
+              ),
               const SizedBox(height: 20),
               FilledButton(
                 onPressed: () async {
                   final name = nameCtrl.text.trim();
                   if (name.isEmpty) return;
                   final repo = await ref.read(entityRepoProvider.future);
+                  final opening =
+                      double.tryParse(openingCtrl.text.replaceAll(',', '').replaceAll(' ', '').trim()) ?? 0;
                   if (existing == null) {
                     final created = await repo.createBank(
                       name: name,
                       accountNo: acctCtrl.text,
                     );
-                    final opening =
-                        double.tryParse(openingCtrl.text.replaceAll(',', '').trim()) ?? 0;
                     if (opening > 0) {
-                      final ledger =
-                          await ref.read(ledgerRepoProvider.future);
                       await ledger.postOpeningBalance(
                         bankAccount: Account(
                             created.id, created.name, AccountType.asset),
@@ -296,6 +303,13 @@ class _BanksScreenState extends ConsumerState<BanksScreen> {
                       name: name,
                       accountNo: acctCtrl.text,
                     );
+                    if ((initialOpening ?? 0) != opening) {
+                      await ledger.setBankOpeningBalance(
+                        bankAccount: Account(
+                            existing.id, existing.name, AccountType.asset),
+                        amount: opening,
+                      );
+                    }
                   }
                   bumpLedger(ref);
                   if (sheetCtx.mounted) Navigator.pop(sheetCtx);

@@ -109,6 +109,7 @@ class LedgerRepository {
     final txnId = _uuid.v4();
     final now = (createdAt ?? DateTime.now()).toUtc();
     final dev = await _deviceId();
+    final cashLikeIds = await cashLikeAccountIds();
 
     await _db.transaction((txn) async {
       final debitRow = JournalEntry(
@@ -135,6 +136,39 @@ class LedgerRepository {
       ).toMap();
       await txn.insert('journal_entries', debitRow);
       await txn.insert('journal_entries', creditRow);
+
+      // Keep opening balance timestamp before any backdated operational transaction
+      final isOpening = description?.startsWith('Opening balance') ?? false;
+      if (!isOpening) {
+        final preTime = now.subtract(const Duration(seconds: 1)).toIso8601String();
+        if (projectId != null && projectId.isNotEmpty) {
+          await txn.rawUpdate(
+            "UPDATE journal_entries SET created_at = ? "
+            "WHERE project_id = ? AND description LIKE 'Opening balance%' "
+            "AND created_at >= ? AND is_deleted = 0",
+            [preTime, projectId, now.toIso8601String()],
+          );
+        }
+        if (supplierId != null && supplierId.isNotEmpty) {
+          await txn.rawUpdate(
+            "UPDATE journal_entries SET created_at = ? "
+            "WHERE supplier_id = ? AND description LIKE 'Opening balance%' "
+            "AND created_at >= ? AND is_deleted = 0",
+            [preTime, supplierId, now.toIso8601String()],
+          );
+        }
+        for (final acct in [debitAccount.id, creditAccount.id]) {
+          if (cashLikeIds.contains(acct)) {
+            await txn.rawUpdate(
+              "UPDATE journal_entries SET created_at = ? "
+              "WHERE account_id = ? AND description LIKE 'Opening balance%' "
+              "AND created_at >= ? AND is_deleted = 0",
+              [preTime, acct, now.toIso8601String()],
+            );
+          }
+        }
+      }
+
       // Audit the creation so the Activity Log reflects normal use, not just
       // edits/deletes. Every ledger write funnels through _post, so this is
       // the single place that captures "a transaction was added". Payload
@@ -209,7 +243,7 @@ class LedgerRepository {
     _assertNonEmpty(supplierId, 'supplierId');
     await _assertCashLike(paidFrom);
 
-    final owed = await supplierPayableBalance(supplierId);
+    final owed = await supplierPayableBalance(supplierId, asOf: createdAt);
 
     if (owed >= amount - 0.01) {
       return _post(
@@ -255,12 +289,19 @@ class LedgerRepository {
     );
   }
 
-  Future<double> supplierPayableBalance(String supplierId) async {
+  Future<double> supplierPayableBalance(String supplierId, {DateTime? asOf}) async {
+    final where = StringBuffer(
+      'account_id = ? AND supplier_id = ? AND is_deleted = 0',
+    );
+    final args = <Object>[Accounts.supplierPayables.id, supplierId];
+    if (asOf != null) {
+      where.write(' AND created_at <= ?');
+      args.add(asOf.toUtc().toIso8601String());
+    }
     final rows = await _db.rawQuery(
       'SELECT COALESCE(SUM(credit), 0) - COALESCE(SUM(debit), 0) AS bal '
-      'FROM journal_entries '
-      'WHERE account_id = ? AND supplier_id = ? AND is_deleted = 0',
-      [Accounts.supplierPayables.id, supplierId],
+      'FROM journal_entries WHERE ${where.toString()}',
+      args,
     );
     return ((rows.first['bal'] as num?) ?? 0).toDouble();
   }
@@ -368,13 +409,28 @@ class LedgerRepository {
   Future<String?> postOpeningBalance({
     required Account bankAccount,
     required double amount,
+    DateTime? createdAt,
   }) async {
     if (amount <= 0) return null;
+
+    DateTime? effectiveDate = createdAt;
+    if (effectiveDate == null) {
+      final earliest = await _db.rawQuery(
+        "SELECT MIN(created_at) AS min_dt FROM journal_entries WHERE account_id = ? AND is_deleted = 0",
+        [bankAccount.id],
+      );
+      if (earliest.isNotEmpty && earliest.first['min_dt'] != null) {
+        final minDt = DateTime.parse(earliest.first['min_dt'] as String);
+        effectiveDate = minDt.subtract(const Duration(seconds: 1));
+      }
+    }
+
     return _post(
       debitAccount: bankAccount,
       creditAccount: Accounts.ownersEquity,
       amount: amount,
       description: 'Opening balance',
+      createdAt: effectiveDate,
     );
   }
 
@@ -387,9 +443,22 @@ class LedgerRepository {
   Future<String?> postSupplierOpeningBalance({
     required String supplierId,
     required double amount,
+    DateTime? createdAt,
   }) async {
     _assertNonEmpty(supplierId, 'supplierId');
     if (amount == 0) return null;
+
+    DateTime? effectiveDate = createdAt;
+    if (effectiveDate == null) {
+      final earliest = await _db.rawQuery(
+        "SELECT MIN(created_at) AS min_dt FROM journal_entries WHERE supplier_id = ? AND is_deleted = 0",
+        [supplierId],
+      );
+      if (earliest.isNotEmpty && earliest.first['min_dt'] != null) {
+        final minDt = DateTime.parse(earliest.first['min_dt'] as String);
+        effectiveDate = minDt.subtract(const Duration(seconds: 1));
+      }
+    }
 
     final absAmount = amount.abs();
     if (amount > 0) {
@@ -399,6 +468,7 @@ class LedgerRepository {
         amount: absAmount,
         supplierId: supplierId,
         description: 'Opening balance (Payable)',
+        createdAt: effectiveDate,
       );
     } else {
       return _post(
@@ -407,31 +477,48 @@ class LedgerRepository {
         amount: absAmount,
         supplierId: supplierId,
         description: 'Opening balance (Advance/Credit)',
+        createdAt: effectiveDate,
       );
     }
   }
 
-  /// Opening balance for a project (supports positive spend or negative advance).
+  /// Opening balance for a project.
   ///
-  /// [amount] > 0 => Positive balance: Initial project cost / spend before app adoption.
+  /// [amount] < 0 => Negative balance: The project owes us money (Receivable / Initial Spend).
   ///                Dr Material Costs (for projectId) / Cr Owner's Equity
-  /// [amount] < 0 => Negative balance: Customer advance / deposit before app adoption.
+  ///                Shows as an outstanding receivable in Payables & Receivables Hub.
+  /// [amount] > 0 => Positive balance: Customer advance / surplus funds held for the project.
   ///                Dr Owner's Equity / Cr Project Revenue (for projectId)
+  ///                Does NOT show in payables & receivables as debt.
   Future<String?> postProjectOpeningBalance({
     required String projectId,
     required double amount,
+    DateTime? createdAt,
   }) async {
     _assertNonEmpty(projectId, 'projectId');
     if (amount == 0) return null;
 
+    DateTime? effectiveDate = createdAt;
+    if (effectiveDate == null) {
+      final earliest = await _db.rawQuery(
+        "SELECT MIN(created_at) AS min_dt FROM journal_entries WHERE project_id = ? AND is_deleted = 0",
+        [projectId],
+      );
+      if (earliest.isNotEmpty && earliest.first['min_dt'] != null) {
+        final minDt = DateTime.parse(earliest.first['min_dt'] as String);
+        effectiveDate = minDt.subtract(const Duration(seconds: 1));
+      }
+    }
+
     final absAmount = amount.abs();
-    if (amount > 0) {
+    if (amount < 0) {
       return _post(
         debitAccount: Accounts.materialCosts,
         creditAccount: Accounts.ownersEquity,
         amount: absAmount,
         projectId: projectId,
-        description: 'Opening balance (Initial Spend)',
+        description: 'Opening balance (Project Owes Us)',
+        createdAt: effectiveDate,
       );
     } else {
       return _post(
@@ -440,6 +527,186 @@ class LedgerRepository {
         amount: absAmount,
         projectId: projectId,
         description: 'Opening balance (Customer Advance)',
+        createdAt: effectiveDate,
+      );
+    }
+  }
+
+  /// Retrieves the recorded opening balance for a project.
+  /// Returns negative value if the project owes us (Material/Labour Costs debit),
+  /// or positive value if there is a surplus advance (Project Revenue credit).
+  Future<double?> getProjectOpeningBalance(String projectId) async {
+    _assertNonEmpty(projectId, 'projectId');
+    final rows = await _db.rawQuery(
+      '''
+      SELECT account_id, debit, credit 
+      FROM journal_entries 
+      WHERE project_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ''',
+      [projectId],
+    );
+    if (rows.isEmpty) return null;
+    double net = 0.0;
+    for (final r in rows) {
+      final accountId = r['account_id'] as String;
+      final debit = (r['debit'] as num).toDouble();
+      final credit = (r['credit'] as num).toDouble();
+      if (accountId == Accounts.materialCosts.id ||
+          accountId == Accounts.labourCosts.id) {
+        net -= debit;
+      } else if (accountId == Accounts.projectRevenue.id) {
+        net += credit;
+      }
+    }
+    return net == 0 ? null : net;
+  }
+
+  /// Replaces or clears the project's opening balance.
+  Future<void> setProjectOpeningBalance({
+    required String projectId,
+    required double amount,
+    DateTime? createdAt,
+  }) async {
+    _assertNonEmpty(projectId, 'projectId');
+    DateTime? origDate;
+    final rows = await _db.rawQuery(
+      '''
+      SELECT transaction_id, created_at 
+      FROM journal_entries 
+      WHERE project_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ORDER BY created_at ASC
+      ''',
+      [projectId],
+    );
+
+    if (rows.isNotEmpty) {
+      origDate = DateTime.tryParse(rows.first['created_at'] as String);
+    }
+
+    for (final r in rows) {
+      final txnId = r['transaction_id'] as String;
+      await hardDeleteTransaction(txnId, note: 'Replacing project opening balance');
+    }
+
+    if (amount != 0) {
+      await postProjectOpeningBalance(
+        projectId: projectId,
+        amount: amount,
+        createdAt: createdAt ?? origDate,
+      );
+    }
+  }
+
+  /// Retrieves the recorded opening balance for a supplier.
+  /// Returns positive value if we owe the supplier (Payable),
+  /// or negative value if supplier owes us / advance paid (Credit).
+  Future<double?> getSupplierOpeningBalance(String supplierId) async {
+    _assertNonEmpty(supplierId, 'supplierId');
+    final rows = await _db.rawQuery(
+      '''
+      SELECT debit, credit 
+      FROM journal_entries 
+      WHERE supplier_id = ? AND account_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ''',
+      [supplierId, Accounts.supplierPayables.id],
+    );
+    if (rows.isEmpty) return null;
+    double net = 0.0;
+    for (final r in rows) {
+      final debit = (r['debit'] as num).toDouble();
+      final credit = (r['credit'] as num).toDouble();
+      net += (credit - debit);
+    }
+    return net == 0 ? null : net;
+  }
+
+  /// Replaces or clears the supplier's opening balance.
+  Future<void> setSupplierOpeningBalance({
+    required String supplierId,
+    required double amount,
+    DateTime? createdAt,
+  }) async {
+    _assertNonEmpty(supplierId, 'supplierId');
+    DateTime? origDate;
+    final rows = await _db.rawQuery(
+      '''
+      SELECT transaction_id, created_at 
+      FROM journal_entries 
+      WHERE supplier_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ORDER BY created_at ASC
+      ''',
+      [supplierId],
+    );
+
+    if (rows.isNotEmpty) {
+      origDate = DateTime.tryParse(rows.first['created_at'] as String);
+    }
+
+    for (final r in rows) {
+      final txnId = r['transaction_id'] as String;
+      await hardDeleteTransaction(txnId, note: 'Replacing supplier opening balance');
+    }
+
+    if (amount != 0) {
+      await postSupplierOpeningBalance(
+        supplierId: supplierId,
+        amount: amount,
+        createdAt: createdAt ?? origDate,
+      );
+    }
+  }
+
+  /// Retrieves the recorded opening balance for a bank/wallet account.
+  Future<double?> getBankOpeningBalance(String bankAccountId) async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT debit, credit 
+      FROM journal_entries 
+      WHERE account_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ''',
+      [bankAccountId],
+    );
+    if (rows.isEmpty) return null;
+    double net = 0.0;
+    for (final r in rows) {
+      final debit = (r['debit'] as num).toDouble();
+      final credit = (r['credit'] as num).toDouble();
+      net += (debit - credit);
+    }
+    return net == 0 ? null : net;
+  }
+
+  /// Replaces or clears the bank's opening balance.
+  Future<void> setBankOpeningBalance({
+    required Account bankAccount,
+    required double amount,
+    DateTime? createdAt,
+  }) async {
+    DateTime? origDate;
+    final rows = await _db.rawQuery(
+      '''
+      SELECT transaction_id, created_at 
+      FROM journal_entries 
+      WHERE account_id = ? AND description LIKE 'Opening balance%' AND is_deleted = 0
+      ORDER BY created_at ASC
+      ''',
+      [bankAccount.id],
+    );
+
+    if (rows.isNotEmpty) {
+      origDate = DateTime.tryParse(rows.first['created_at'] as String);
+    }
+
+    for (final r in rows) {
+      final txnId = r['transaction_id'] as String;
+      await hardDeleteTransaction(txnId, note: 'Replacing bank opening balance');
+    }
+
+    if (amount > 0) {
+      await postOpeningBalance(
+        bankAccount: bankAccount,
+        amount: amount,
+        createdAt: createdAt ?? origDate,
       );
     }
   }
@@ -713,6 +980,7 @@ class LedgerRepository {
     final now = (createdAt ?? DateTime.now()).toUtc();
     final dev = await _deviceId();
     final user = await _activeUsername();
+    final cashLikeIds = await cashLikeAccountIds();
 
     await _db.transaction((txn) async {
       final oldJournals = await txn.query(
@@ -758,6 +1026,38 @@ class LedgerRepository {
 
       await txn.insert('journal_entries', debitRow);
       await txn.insert('journal_entries', creditRow);
+
+      // Keep opening balance timestamp before any backdated operational transaction
+      final isOpening = description?.startsWith('Opening balance') ?? false;
+      if (!isOpening) {
+        final preTime = now.subtract(const Duration(seconds: 1)).toIso8601String();
+        if (projectId != null && projectId.isNotEmpty) {
+          await txn.rawUpdate(
+            "UPDATE journal_entries SET created_at = ? "
+            "WHERE project_id = ? AND description LIKE 'Opening balance%' "
+            "AND created_at >= ? AND is_deleted = 0",
+            [preTime, projectId, now.toIso8601String()],
+          );
+        }
+        if (supplierId != null && supplierId.isNotEmpty) {
+          await txn.rawUpdate(
+            "UPDATE journal_entries SET created_at = ? "
+            "WHERE supplier_id = ? AND description LIKE 'Opening balance%' "
+            "AND created_at >= ? AND is_deleted = 0",
+            [preTime, supplierId, now.toIso8601String()],
+          );
+        }
+        for (final acct in [debitAccount.id, creditAccount.id]) {
+          if (cashLikeIds.contains(acct)) {
+            await txn.rawUpdate(
+              "UPDATE journal_entries SET created_at = ? "
+              "WHERE account_id = ? AND description LIKE 'Opening balance%' "
+              "AND created_at >= ? AND is_deleted = 0",
+              [preTime, acct, now.toIso8601String()],
+            );
+          }
+        }
+      }
 
       final existingMatRows = await txn.query(
         'material_inventory',
@@ -1883,12 +2183,22 @@ class LedgerRepository {
     final lines = <AgingLine>[];
     byParty.forEach((partyId, entries) {
       // FIFO open-balance queue: each invoice contributes to the queue, each
-      // payment consumes from the head.
+      // payment consumes from the head. Unmatched payments (advances or backdated)
+      // are banked so subsequent bills consume them before creating open debt.
       final open = <_OpenInvoice>[];
+      var unmatchedPay = 0.0;
       for (final e in entries) {
         final amt = e.credit - e.debit;
         if (amt > 0) {
-          open.add(_OpenInvoice(date: e.createdAt, remaining: amt));
+          var bill = amt;
+          if (unmatchedPay > 0) {
+            final used = bill <= unmatchedPay ? bill : unmatchedPay;
+            bill -= used;
+            unmatchedPay -= used;
+          }
+          if (bill > 0) {
+            open.add(_OpenInvoice(date: e.createdAt, remaining: bill));
+          }
         } else if (amt < 0) {
           var pay = -amt;
           while (pay > 0 && open.isNotEmpty) {
@@ -1900,6 +2210,9 @@ class LedgerRepository {
               head.remaining -= pay;
               pay = 0;
             }
+          }
+          if (pay > 0) {
+            unmatchedPay += pay;
           }
         }
       }
@@ -2153,9 +2466,8 @@ class LedgerRepository {
   /// `monthsBack`. Each row is [month, perAccountDelta]. The account id list
   /// is built dynamically from system cash + the user-defined `banks` table.
   Future<List<MonthlyCashFlow>> monthlyCashFlow({int monthsBack = 12}) async {
-    final now = DateTime.now().toUtc();
-    final start =
-        DateTime.utc(now.year, now.month - (monthsBack - 1), 1);
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month - (monthsBack - 1), 1);
     final ids = await cashLikeAccountIds();
     if (ids.isEmpty) return [];
     final placeholders = List.filled(ids.length, '?').join(',');
@@ -2165,12 +2477,12 @@ class LedgerRepository {
       'WHERE is_deleted = 0 '
       "AND account_id IN ($placeholders) "
       'AND created_at >= ?',
-      [...ids, start.toIso8601String()],
+      [...ids, start.toUtc().toIso8601String()],
     );
 
     final byMonth = <String, Map<String, double>>{};
     for (final r in rows) {
-      final ts = DateTime.parse(r['created_at'] as String).toUtc();
+      final ts = DateTime.parse(r['created_at'] as String).toLocal();
       final key =
           '${ts.year}-${ts.month.toString().padLeft(2, '0')}';
       final acc = r['account_id'] as String;
@@ -2182,7 +2494,7 @@ class LedgerRepository {
     }
     final out = <MonthlyCashFlow>[];
     for (var i = 0; i < monthsBack; i++) {
-      final m = DateTime.utc(start.year, start.month + i, 1);
+      final m = DateTime(start.year, start.month + i, 1);
       final key = '${m.year}-${m.month.toString().padLeft(2, '0')}';
       out.add(MonthlyCashFlow(month: m, perAccount: byMonth[key] ?? const {}));
     }

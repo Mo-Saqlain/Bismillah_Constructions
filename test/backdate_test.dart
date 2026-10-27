@@ -56,4 +56,95 @@ void main() {
     expect(match.createdAt.month, equals(8));
     expect(match.createdAt.day, equals(15));
   });
+
+  test('Backdated supplier advance payment before bill settles payable in aging', () async {
+    final project = await entityRepo.createProject(
+      name: 'Skyline Plaza',
+      model: ProjectModel.withMaterial,
+      budget: 1000000,
+    );
+    final supplier = await entityRepo.createSupplier(name: 'Apex Steel');
+
+    // 1. Advance payment of 50,000 made on August 1st
+    await ledgerRepo.postSupplierPay(
+      amount: 50000,
+      supplierId: supplier.id,
+      paidFrom: Accounts.cash,
+      description: 'Advance payment',
+      createdAt: DateTime(2026, 8, 1, 10, 0),
+    );
+
+    // 2. Backdated bill of 50,000 received on August 10th
+    await ledgerRepo.postMaterialBuy(
+      amount: 50000,
+      projectId: project.id,
+      supplierId: supplier.id,
+      description: 'Steel delivery',
+      createdAt: DateTime(2026, 8, 10, 10, 0),
+    );
+
+    // Total payable balance is 0 (50k bill - 50k payment)
+    final bal = await ledgerRepo.supplierPayableBalance(supplier.id);
+    expect(bal, equals(0.0));
+
+    // Payables aging report should show 0 outstanding for Apex Steel!
+    final agingReport = await ledgerRepo.aging(partyAccountId: Accounts.supplierPayables.id);
+    expect(agingReport.grandTotal, equals(0.0));
+  });
+
+  test('Backdated transaction moves project opening balance to precede it', () async {
+    final project = await entityRepo.createProject(
+      name: 'Sunrise Residency',
+      model: ProjectModel.withMaterial,
+      budget: 2000000,
+    );
+
+    // Initial opening balance entered today: -100,000 (project owes us)
+    await ledgerRepo.postProjectOpeningBalance(
+      projectId: project.id,
+      amount: -100000,
+    );
+
+    // Backdate a material buy to August 1, 2026
+    final backdate = DateTime(2026, 8, 1, 12, 0);
+    await ledgerRepo.postMaterialBuy(
+      amount: 25000,
+      projectId: project.id,
+      supplierId: (await entityRepo.createSupplier(name: 'Sand Quarry')).id,
+      createdAt: backdate,
+    );
+
+    // Opening balance must now precede the backdated material buy!
+    final entries = await ledgerRepo.entriesForProject(project.id);
+
+    expect(entries.first.description, contains('Opening balance'));
+    expect(entries.first.createdAt.isBefore(entries[1].createdAt), isTrue);
+  });
+
+  test('Backdated transaction moves supplier opening balance to precede it', () async {
+    final supplier = await entityRepo.createSupplier(name: 'National Blocks');
+
+    // Initial opening balance: 75,000
+    await ledgerRepo.postSupplierOpeningBalance(
+      supplierId: supplier.id,
+      amount: 75000,
+    );
+
+    // Backdate a payment to July 15, 2026
+    final backdate = DateTime(2026, 7, 15, 11, 0);
+    await ledgerRepo.postSupplierPay(
+      amount: 20000,
+      supplierId: supplier.id,
+      paidFrom: Accounts.cash,
+      createdAt: backdate,
+    );
+
+    // In supplier ledger, opening balance must be the first entry!
+    final all = await ledgerRepo.entriesForSupplier(supplier.id);
+    final entries = all.where((r) => r.accountId == Accounts.supplierPayables.id).toList();
+
+    expect(entries.length, equals(2));
+    expect(entries.first.description, contains('Opening balance'));
+    expect(entries.first.createdAt.isBefore(entries[1].createdAt), isTrue);
+  });
 }

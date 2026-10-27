@@ -301,6 +301,18 @@ class _TransactionHistoryScreenState
                       final ledger = await ref.read(ledgerRepoProvider.future);
                       final entries =
                           await ledger.entriesForTransaction(txnId);
+                      final isOpening = entries.any((e) =>
+                          e.description?.startsWith('Opening balance') ?? false);
+                      if (isOpening) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Opening balance is edited directly from the Project, Supplier, or Bank edit screen.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
                       final cashIds =
                           Set<String>.from(await ledger.cashLikeAccountIds());
                       final kind = inferTxnKind(entries, cashIds);

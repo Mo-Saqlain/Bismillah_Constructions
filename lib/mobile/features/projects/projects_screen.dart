@@ -430,8 +430,8 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                   controller: openingCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Opening balance (optional, + or -)',
-                    hintText: '+ for Initial Spend, - for Customer Advance',
-                    helperText: 'Positive (+) for initial project spend, Negative (-) for customer advance',
+                    hintText: '- if project owes us (receivable), + for surplus (advance)',
+                    helperText: 'Negative (-) if project owes us, Positive (+) for surplus advance',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     signed: true,
@@ -518,11 +518,14 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
 
 /// Edit-form variant of [_showProjectForm] — prefilled from `existing` and
 /// hits [EntityRepository.updateProjectFields] instead of `createProject`.
-void _showProjectEditForm(
+Future<void> _showProjectEditForm(
   BuildContext context,
   WidgetRef ref,
   Project existing,
-) {
+) async {
+  final ledger = await ref.read(ledgerRepoProvider.future);
+  final initialOpening = await ledger.getProjectOpeningBalance(existing.id);
+
   final nameCtrl = TextEditingController(text: existing.name);
   final clientCtrl = TextEditingController(text: existing.clientName ?? '');
   final siteCtrl = TextEditingController(text: existing.siteAddress ?? '');
@@ -539,7 +542,11 @@ void _showProjectEditForm(
   final feeAmountCtrl = TextEditingController(
     text: moneyInputText(existing.serviceFeeAmount),
   );
-  final openingCtrl = TextEditingController();
+  final openingCtrl = TextEditingController(
+    text: initialOpening == null || initialOpening == 0
+        ? ''
+        : moneyInputText(initialOpening),
+  );
   ServiceFeeType feeType = existing.serviceFeeType;
   ProjectModel model = existing.model;
 
@@ -710,8 +717,8 @@ void _showProjectEditForm(
                   controller: openingCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Opening balance (optional, + or -)',
-                    hintText: '+ for Initial Spend, - for Customer Advance',
-                    helperText: 'Positive (+) for initial project spend, Negative (-) for customer advance',
+                    hintText: '- if project owes us (receivable), + for surplus (advance)',
+                    helperText: 'Negative (-) if project owes us, Positive (+) for surplus advance',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     signed: true,
@@ -787,11 +794,11 @@ void _showProjectEditForm(
                   );
 
                   final openingVal = double.tryParse(
-                    openingCtrl.text.replaceAll(',', '').trim(),
+                    openingCtrl.text.replaceAll(',', '').replaceAll(' ', '').trim(),
                   ) ?? 0;
-                  if (openingVal != 0) {
+                  if ((initialOpening ?? 0) != openingVal) {
                     final ledger = await ref.read(ledgerRepoProvider.future);
-                    await ledger.postProjectOpeningBalance(
+                    await ledger.setProjectOpeningBalance(
                       projectId: existing.id,
                       amount: openingVal,
                     );

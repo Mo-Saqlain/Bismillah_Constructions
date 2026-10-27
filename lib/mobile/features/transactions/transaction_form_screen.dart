@@ -52,6 +52,7 @@ class _TransactionFormScreenState
   String? _materialType;
   String? _labourTypeName;
   DateTime _selectedDate = DateTime.now();
+  String? _existingDrAccountId;
   bool _saving = false;
   bool _loadingTxn = false;
 
@@ -89,6 +90,7 @@ class _TransactionFormScreenState
       _projectId = dr.projectId;
       _supplierId = dr.supplierId;
       _selectedDate = dr.createdAt.toLocal();
+      _existingDrAccountId = dr.accountId;
 
       final cashLikeIds = await ledger.cashLikeAccountIds();
 
@@ -298,9 +300,12 @@ class _TransactionFormScreenState
           ].join(' · ');
           final fullDesc = memo.isEmpty ? null : memo;
           if (widget.editingTxnId != null) {
+            final drAcct = _existingDrAccountId == Accounts.supplierPayables.id
+                ? Accounts.supplierPayables
+                : Accounts.labourCosts;
             await ledger.updateTransaction(
               transactionId: widget.editingTxnId!,
-              debitAccount: Accounts.labourCosts,
+              debitAccount: drAcct,
               creditAccount: _cashLike!,
               amount: amount,
               projectId: _projectId,
@@ -579,7 +584,7 @@ class _TransactionFormScreenState
       '',
       '${_k.label}: ${fmtMoney(amount)}',
       if (projectName != null) 'Project: $projectName',
-      'Date: ${fmtDate(DateTime.now())}',
+      'Date: ${fmtDate(_selectedDate)}',
       if (description != null && description.isNotEmpty) description,
     ];
     return lines.join('\n');

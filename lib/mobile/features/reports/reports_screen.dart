@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:bismillah_constructions/shared/providers/providers.dart';
 
 import 'package:bismillah_constructions/mobile/features/home/home_screen.dart' show kPillNavReservedHeight;
 import 'package:bismillah_constructions/mobile/features/reports/aging_analysis_screen.dart';
@@ -30,11 +32,28 @@ import 'package:bismillah_constructions/mobile/features/reports/wage_ledger_scre
 /// Each tile is a compact single-line row (icon + name). The longer
 /// descriptions were removed so the list doesn't wrap into tall blocks on
 /// phones set to a large font / display size.
-class ReportsScreen extends StatelessWidget {
+class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider);
+    if (user?.isAdmin != true) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Reports')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Access Denied: Reports are restricted to administrator / superuser.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
       body: ListView(

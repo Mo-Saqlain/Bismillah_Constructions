@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
+import 'package:bismillah_constructions/shared/core/money_input.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/repositories/entity_repository.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
@@ -212,17 +213,28 @@ class _SuppliersScreenState extends ConsumerState<SuppliersScreen> {
     );
   }
 
-  void _showSupplierForm(
+  Future<void> _showSupplierForm(
     BuildContext context,
     WidgetRef ref, {
     Party? existing,
-  }) {
+  }) async {
+    final ledger = await ref.read(ledgerRepoProvider.future);
+    final double? initialOpening = existing != null
+        ? await ledger.getSupplierOpeningBalance(existing.id)
+        : null;
+
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
     final taxCtrl = TextEditingController(text: existing?.taxStatus ?? '');
     final bankCtrl = TextEditingController(text: existing?.bankDetails ?? '');
-    final openingCtrl = TextEditingController();
+    final openingCtrl = TextEditingController(
+      text: initialOpening == null || initialOpening == 0
+          ? ''
+          : moneyInputText(initialOpening),
+    );
     SupplierCategory? category = existing?.category;
+
+    if (!context.mounted) return;
 
     showModalBottomSheet<void>(
       context: context,
@@ -335,13 +347,21 @@ class _SuppliersScreenState extends ConsumerState<SuppliersScreen> {
                       supplierId = existing.id;
                     }
 
-                    final openingVal = double.tryParse(openingCtrl.text.replaceAll(',', '').trim()) ?? 0;
-                    if (openingVal != 0) {
-                      final ledger = await ref.read(ledgerRepoProvider.future);
-                      await ledger.postSupplierOpeningBalance(
-                        supplierId: supplierId,
-                        amount: openingVal,
-                      );
+                    final openingVal = double.tryParse(openingCtrl.text.replaceAll(',', '').replaceAll(' ', '').trim()) ?? 0;
+                    if (existing == null) {
+                      if (openingVal != 0) {
+                        await ledger.postSupplierOpeningBalance(
+                          supplierId: supplierId,
+                          amount: openingVal,
+                        );
+                      }
+                    } else {
+                      if ((initialOpening ?? 0) != openingVal) {
+                        await ledger.setSupplierOpeningBalance(
+                          supplierId: supplierId,
+                          amount: openingVal,
+                        );
+                      }
                     }
 
                     bumpLedger(ref);

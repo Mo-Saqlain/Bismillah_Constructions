@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:bismillah_constructions/shared/core/theme.dart';
+import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/dashboard/dashboard_screen.dart';
 import 'package:bismillah_constructions/mobile/features/manage/manage_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/reports_screen.dart';
@@ -12,14 +14,14 @@ import 'package:bismillah_constructions/mobile/features/settings/settings_screen
 /// the pill — see [DashboardScreen].
 const double kPillNavReservedHeight = 76 + 14;
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Order: Home, Manage, Reports, Settings.
   static const _homeIndex = 0;
   int _index = _homeIndex;
@@ -43,11 +45,31 @@ class _HomeScreenState extends State<HomeScreen> {
   /// notifications are ignored for history purposes until we land here.
   int? _animatingToFinalIndex;
 
-  static const _tabs = <Widget>[
-    DashboardScreen(),
-    ManageScreen(),
-    ReportsScreen(),
-    SettingsScreen(),
+  List<Widget> _getTabs(bool isAdmin) => [
+    const DashboardScreen(),
+    const ManageScreen(),
+    if (isAdmin) const ReportsScreen(),
+    const SettingsScreen(),
+  ];
+
+  List<_PillItem> _getPillItems(bool isAdmin) => [
+    const _PillItem(
+        icon: Icons.dashboard_outlined,
+        selectedIcon: Icons.dashboard,
+        label: 'Home'),
+    const _PillItem(
+        icon: Icons.tune_outlined,
+        selectedIcon: Icons.tune,
+        label: 'Manage'),
+    if (isAdmin)
+      const _PillItem(
+          icon: Icons.assessment_outlined,
+          selectedIcon: Icons.assessment,
+          label: 'Reports'),
+    const _PillItem(
+        icon: Icons.settings_outlined,
+        selectedIcon: Icons.settings,
+        label: 'Settings'),
   ];
 
   @override
@@ -145,6 +167,18 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    final isAdmin = user?.isAdmin == true;
+    final tabs = _getTabs(isAdmin);
+    final items = _getPillItems(isAdmin);
+
+    if (_index >= tabs.length) {
+      _index = 0;
+      if (_pageController.hasClients) {
+        _pageController.jumpToPage(0);
+      }
+    }
+
     final canExit = _index == _homeIndex && _history.length <= 1;
     return PopScope(
       canPop: canExit,
@@ -159,29 +193,12 @@ class _HomeScreenState extends State<HomeScreen> {
         body: PageView(
           controller: _pageController,
           onPageChanged: _onPageChanged,
-          children: _tabs.map((w) => _KeepAlivePage(child: w)).toList(),
+          children: tabs.map<Widget>((w) => _KeepAlivePage(key: ValueKey(w.runtimeType), child: w)).toList(),
         ),
         bottomNavigationBar: _PillNavBar(
           selectedIndex: _index,
           onSelected: _goToTab,
-          items: const [
-            _PillItem(
-                icon: Icons.dashboard_outlined,
-                selectedIcon: Icons.dashboard,
-                label: 'Home'),
-            _PillItem(
-                icon: Icons.tune_outlined,
-                selectedIcon: Icons.tune,
-                label: 'Manage'),
-            _PillItem(
-                icon: Icons.assessment_outlined,
-                selectedIcon: Icons.assessment,
-                label: 'Reports'),
-            _PillItem(
-                icon: Icons.settings_outlined,
-                selectedIcon: Icons.settings,
-                label: 'Settings'),
-          ],
+          items: items,
         ),
       ),
     );
@@ -192,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
 /// rebuild it when the user swipes away — preserves scroll position, form
 /// input, etc. across tab transitions.
 class _KeepAlivePage extends StatefulWidget {
-  const _KeepAlivePage({required this.child});
+  const _KeepAlivePage({super.key, required this.child});
   final Widget child;
 
   @override

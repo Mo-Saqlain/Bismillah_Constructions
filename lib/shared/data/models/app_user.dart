@@ -23,7 +23,15 @@ class AppUser {
     this.tenantId,
   });
 
-  bool get isAdmin => role == 'admin';
+  bool get isAdmin =>
+      role == 'admin' ||
+      role == 'super_user' ||
+      role == 'superuser' ||
+      role == 'super_admin';
+  bool get isSuperUser =>
+      role == 'super_user' ||
+      role == 'superuser' ||
+      role == 'super_admin';
   bool get isActive => status == 'active' && isDeleted == 0;
 
   static String hashPassword(String password) {

@@ -65,10 +65,12 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
 /// for null.
 String moneyInputText(num? value) {
   if (value == null) return '';
-  var s = value.toString();
+  final isNeg = value < 0;
+  var s = value.abs().toString();
   if (s.endsWith('.0')) s = s.substring(0, s.length - 2);
   final dotIdx = s.indexOf('.');
   final intPart = dotIdx == -1 ? s : s.substring(0, dotIdx);
   final fracPart = dotIdx == -1 ? '' : s.substring(dotIdx);
-  return '${ThousandsSeparatorInputFormatter.groupThousands(intPart)}$fracPart';
+  final formatted = '${ThousandsSeparatorInputFormatter.groupThousands(intPart)}$fracPart';
+  return isNeg ? '-$formatted' : formatted;
 }

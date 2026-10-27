@@ -35,32 +35,38 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   int _index = 0;
   bool _railExtended = true;
 
-  late final List<_TabDef> _tabs = [
-    _TabDef('Dashboard', Icons.dashboard_outlined, Icons.dashboard,
-        () => const DashboardTab()),
-    _TabDef('Projects', Icons.apartment_outlined, Icons.apartment,
-        () => const ProjectsTab()),
-    _TabDef('Suppliers', Icons.handshake_outlined, Icons.handshake,
-        () => const SuppliersTab()),
-    _TabDef('Materials', Icons.inventory_2_outlined, Icons.inventory_2,
-        () => const MaterialsTab()),
-    _TabDef('Labour', Icons.engineering_outlined, Icons.engineering,
-        () => const LabourTab()),
-    _TabDef('Wallets & Banks', Icons.account_balance_wallet_outlined,
-        Icons.account_balance_wallet, () => const WalletsTab()),
-    _TabDef('Reports', Icons.assessment_outlined, Icons.assessment,
-        () => const ReportsTab()),
-    _TabDef('Settings', Icons.settings_outlined, Icons.settings,
-        () => const SettingsTab()),
-  ];
+  final Map<String, GlobalKey<NavigatorState>> _navKeysByLabel = {};
 
-  late final List<GlobalKey<NavigatorState>> _navKeys =
-      List.generate(_tabs.length, (_) => GlobalKey<NavigatorState>());
+  List<_TabDef> _visibleTabs(bool isAdmin) {
+    return [
+      _TabDef('Dashboard', Icons.dashboard_outlined, Icons.dashboard,
+          () => const DashboardTab()),
+      _TabDef('Projects', Icons.apartment_outlined, Icons.apartment,
+          () => const ProjectsTab()),
+      _TabDef('Suppliers', Icons.handshake_outlined, Icons.handshake,
+          () => const SuppliersTab()),
+      _TabDef('Materials', Icons.inventory_2_outlined, Icons.inventory_2,
+          () => const MaterialsTab()),
+      _TabDef('Labour', Icons.engineering_outlined, Icons.engineering,
+          () => const LabourTab()),
+      _TabDef('Wallets & Banks', Icons.account_balance_wallet_outlined,
+          Icons.account_balance_wallet, () => const WalletsTab()),
+      if (isAdmin)
+        _TabDef('Reports', Icons.assessment_outlined, Icons.assessment,
+            () => const ReportsTab()),
+      _TabDef('Settings', Icons.settings_outlined, Icons.settings,
+          () => const SettingsTab()),
+    ];
+  }
 
-  void _select(int i) {
+  GlobalKey<NavigatorState> _getNavKey(String label) {
+    return _navKeysByLabel.putIfAbsent(label, () => GlobalKey<NavigatorState>());
+  }
+
+  void _select(int i, List<_TabDef> tabs) {
     if (i == _index) {
       // Re-tapping the active tab pops it back to its root screen.
-      _navKeys[i].currentState?.popUntil((r) => r.isFirst);
+      _getNavKey(tabs[i].label).currentState?.popUntil((r) => r.isFirst);
     } else {
       setState(() => _index = i);
     }
@@ -82,6 +88,11 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     if (user == null) {
       return const LoginScreen();
     }
+    final isAdmin = user.isAdmin;
+    final tabs = _visibleTabs(isAdmin);
+    if (_index >= tabs.length) {
+      _index = 0;
+    }
 
     final mode = ref.watch(themeModeProvider);
     final isDark = mode == ThemeMode.dark ||
@@ -93,7 +104,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       body: Column(
         children: [
           _TopBar(
-            title: _tabs[_index].label,
+            title: tabs[_index].label,
             railExtended: _railExtended,
             isDark: isDark,
             onToggleRail: () =>
@@ -103,17 +114,17 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
           Expanded(
             child: Row(
               children: [
-                _buildRail(scheme),
+                _buildRail(scheme, tabs),
                 VerticalDivider(width: 1, thickness: 1, color: scheme.outlineVariant),
                 Expanded(
                   child: IndexedStack(
                     index: _index,
                     children: [
-                      for (var i = 0; i < _tabs.length; i++)
+                      for (var i = 0; i < tabs.length; i++)
                         Navigator(
-                          key: _navKeys[i],
+                          key: _getNavKey(tabs[i].label),
                           onGenerateRoute: (settings) => MaterialPageRoute(
-                            builder: (_) => _tabs[i].builder(),
+                            builder: (_) => tabs[i].builder(),
                             settings: settings,
                           ),
                         ),
@@ -128,7 +139,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     );
   }
 
-  Widget _buildRail(ColorScheme scheme) {
+  Widget _buildRail(ColorScheme scheme, List<_TabDef> tabs) {
     return SingleChildScrollView(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -140,10 +151,10 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             minWidth: 64,
             minExtendedWidth: 208,
             selectedIndex: _index,
-            onDestinationSelected: _select,
+            onDestinationSelected: (i) => _select(i, tabs),
             labelType: _railExtended ? null : NavigationRailLabelType.none,
             destinations: [
-              for (final t in _tabs)
+              for (final t in tabs)
                 NavigationRailDestination(
                   icon: Icon(t.icon),
                   selectedIcon: Icon(t.selectedIcon),
