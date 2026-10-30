@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bismillah_constructions/mobile/features/home/home_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/reports_screen.dart';
 import 'package:bismillah_constructions/desktop/desktop_shell.dart';
+import 'package:bismillah_constructions/desktop/tabs/reports_tab.dart';
 import 'package:bismillah_constructions/shared/data/models/app_user.dart';
 import 'package:bismillah_constructions/shared/providers/auth_provider.dart';
 
@@ -165,5 +166,32 @@ void main() {
 
     expect(find.text('Reports'), findsWidgets);
     expect(find.byIcon(Icons.assessment_outlined), findsWidgets);
+  });
+
+  testWidgets('Regular user directly viewing ReportsTab on Desktop sees Access Denied', (tester) async {
+    const regularUser = AppUser(
+      id: 'user_4',
+      username: 'worker4',
+      passwordHash: 'hash',
+      role: 'user',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(regularUser),
+        ],
+        child: const MaterialApp(
+          home: ReportsTab(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Access Denied: Reports are restricted'), findsOneWidget);
   });
 }

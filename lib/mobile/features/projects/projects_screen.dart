@@ -151,7 +151,9 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
   }
 
   void _showProjectActions(BuildContext context, WidgetRef ref, project) {
-    showModalBottomSheet<void>(
+    if (!context.mounted) return;
+
+  showModalBottomSheet<void>(
       context: context,
       builder: (sheetCtx) => SafeArea(
         child: Wrap(
@@ -253,6 +255,8 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
   final openingCtrl = TextEditingController();
   ProjectModel model = ProjectModel.withMaterial;
   ServiceFeeType feeType = ServiceFeeType.percent;
+
+  if (!context.mounted) return;
 
   showModalBottomSheet<void>(
     context: context,
@@ -549,6 +553,8 @@ Future<void> _showProjectEditForm(
   );
   ServiceFeeType feeType = existing.serviceFeeType;
   ProjectModel model = existing.model;
+
+  if (!context.mounted) return;
 
   showModalBottomSheet<void>(
     context: context,

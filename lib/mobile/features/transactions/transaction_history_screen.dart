@@ -296,6 +296,7 @@ class _TransactionHistoryScreenState
                     'Modify amount, date, description, project, or party',
                   ),
                   onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
                     if (sheetCtx.mounted) Navigator.pop(sheetCtx);
                     try {
                       final ledger = await ref.read(ledgerRepoProvider.future);
@@ -304,7 +305,7 @@ class _TransactionHistoryScreenState
                       final isOpening = entries.any((e) =>
                           e.description?.startsWith('Opening balance') ?? false);
                       if (isOpening) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           const SnackBar(
                             content: Text(
                               'Opening balance is edited directly from the Project, Supplier, or Bank edit screen.',
@@ -330,7 +331,7 @@ class _TransactionHistoryScreenState
                         bumpLedger(ref);
                       }
                     } catch (e) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      messenger.showSnackBar(
                         SnackBar(content: Text('Failed to open editor: $e')),
                       );
                     }

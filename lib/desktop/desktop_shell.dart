@@ -5,13 +5,9 @@ import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/shared/widgets/sync_indicator.dart';
 import 'package:bismillah_constructions/mobile/features/auth/login_screen.dart';
 import 'package:bismillah_constructions/desktop/tabs/dashboard_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/labour_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/materials_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/projects_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/manage_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/reports_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/settings_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/suppliers_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/wallets_tab.dart';
 
 class _TabDef {
   const _TabDef(this.label, this.icon, this.selectedIcon, this.builder);
@@ -22,8 +18,9 @@ class _TabDef {
 }
 
 /// The desktop application shell: a slim global top bar, a retractable
-/// left [NavigationRail] with eight destinations, and an [IndexedStack] of
-/// per-tab [Navigator]s so each tab keeps its own back-stack and state.
+/// left [NavigationRail] with four destinations (Home, Manage, Reports,
+/// Settings), and an [IndexedStack] of per-tab [Navigator]s so each tab
+/// keeps its own back-stack and state.
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({super.key});
 
@@ -41,16 +38,8 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     return [
       _TabDef('Dashboard', Icons.dashboard_outlined, Icons.dashboard,
           () => const DashboardTab()),
-      _TabDef('Projects', Icons.apartment_outlined, Icons.apartment,
-          () => const ProjectsTab()),
-      _TabDef('Suppliers', Icons.handshake_outlined, Icons.handshake,
-          () => const SuppliersTab()),
-      _TabDef('Materials', Icons.inventory_2_outlined, Icons.inventory_2,
-          () => const MaterialsTab()),
-      _TabDef('Labour', Icons.engineering_outlined, Icons.engineering,
-          () => const LabourTab()),
-      _TabDef('Wallets & Banks', Icons.account_balance_wallet_outlined,
-          Icons.account_balance_wallet, () => const WalletsTab()),
+      _TabDef('Manage', Icons.tune_outlined, Icons.tune,
+          () => const ManageTab()),
       if (isAdmin)
         _TabDef('Reports', Icons.assessment_outlined, Icons.assessment,
             () => const ReportsTab()),
