@@ -6,6 +6,8 @@ import 'package:bismillah_constructions/mobile/features/reports/bank_ledger_scre
 import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
 import 'package:bismillah_constructions/desktop/widgets/tab_screen_host.dart';
 
+/// Banks and Wallets tab for desktop. Includes bank/wallet management,
+/// inter-wallet transfer transactions, and bank statement ledger.
 class WalletsTab extends StatelessWidget {
   const WalletsTab({super.key});
 
@@ -13,15 +15,12 @@ class WalletsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return TabScreenHost(
       screens: [
+        SubScreen(Icons.account_balance_outlined, 'Manage Banks & Wallets',
+            (_) => const BanksScreen()),
         SubScreen(Icons.swap_horiz_outlined, 'Wallet Transfer',
             (reset) => TransactionFormScreen(
                 kind: TxnKind.walletTransfer, onSaved: reset)),
-        SubScreen(Icons.logout_outlined, 'Personal / Owner Draw',
-            (reset) =>
-                TransactionFormScreen(kind: TxnKind.personalDraw, onSaved: reset)),
-        SubScreen(Icons.account_balance_outlined, 'Wallets & Banks',
-            (_) => const BanksScreen()),
-        SubScreen(Icons.menu_book_outlined, 'Account Ledger',
+        SubScreen(Icons.menu_book_outlined, 'Bank / Wallet Ledger',
             (_) => const BankLedgerPickerScreen()),
       ],
     );

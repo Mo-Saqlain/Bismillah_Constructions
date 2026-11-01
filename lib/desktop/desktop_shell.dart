@@ -5,9 +5,13 @@ import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/shared/widgets/sync_indicator.dart';
 import 'package:bismillah_constructions/mobile/features/auth/login_screen.dart';
 import 'package:bismillah_constructions/desktop/tabs/dashboard_tab.dart';
-import 'package:bismillah_constructions/desktop/tabs/manage_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/materials_labour_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/projects_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/reports_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/settings_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/suppliers_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/users_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/wallets_tab.dart';
 
 class _TabDef {
   const _TabDef(this.label, this.icon, this.selectedIcon, this.builder);
@@ -38,8 +42,17 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     return [
       _TabDef('Dashboard', Icons.dashboard_outlined, Icons.dashboard,
           () => const DashboardTab()),
-      _TabDef('Manage', Icons.tune_outlined, Icons.tune,
-          () => const ManageTab()),
+      _TabDef('Projects', Icons.apartment_outlined, Icons.apartment,
+          () => const ProjectsTab()),
+      _TabDef('Suppliers', Icons.handshake_outlined, Icons.handshake,
+          () => const SuppliersTab()),
+      _TabDef('Banks & Wallets', Icons.account_balance_wallet_outlined,
+          Icons.account_balance_wallet, () => const WalletsTab()),
+      _TabDef('Material & Labour', Icons.inventory_2_outlined,
+          Icons.inventory_2, () => const MaterialsLabourTab()),
+      if (isAdmin)
+        _TabDef('Users', Icons.manage_accounts_outlined,
+            Icons.manage_accounts, () => const UsersTab()),
       if (isAdmin)
         _TabDef('Reports', Icons.assessment_outlined, Icons.assessment,
             () => const ReportsTab()),

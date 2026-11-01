@@ -6,7 +6,8 @@ import 'package:bismillah_constructions/shared/data/models/app_user.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 
 class UserManagementScreen extends ConsumerStatefulWidget {
-  const UserManagementScreen({super.key});
+  const UserManagementScreen({super.key, this.initialIndex = 0});
+  final int initialIndex;
 
   @override
   ConsumerState<UserManagementScreen> createState() => _UserManagementScreenState();
@@ -19,7 +20,19 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialIndex.clamp(0, 1),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant UserManagementScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialIndex != widget.initialIndex) {
+      _tabController.animateTo(widget.initialIndex.clamp(0, 1));
+    }
   }
 
   @override

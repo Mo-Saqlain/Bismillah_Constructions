@@ -6,6 +6,7 @@ import 'package:bismillah_constructions/mobile/features/home/home_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/reports_screen.dart';
 import 'package:bismillah_constructions/desktop/desktop_shell.dart';
 import 'package:bismillah_constructions/desktop/tabs/reports_tab.dart';
+import 'package:bismillah_constructions/desktop/tabs/users_tab.dart';
 import 'package:bismillah_constructions/shared/data/models/app_user.dart';
 import 'package:bismillah_constructions/shared/providers/auth_provider.dart';
 
@@ -193,5 +194,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.textContaining('Access Denied: Reports are restricted'), findsOneWidget);
+  });
+
+  testWidgets('Regular user directly viewing UsersTab on Desktop sees Access Denied', (tester) async {
+    const regularUser = AppUser(
+      id: 'user_5',
+      username: 'worker5',
+      passwordHash: 'hash',
+      role: 'user',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          currentUserProvider.overrideWithValue(regularUser),
+        ],
+        child: const MaterialApp(
+          home: UsersTab(),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.textContaining('Access Denied: User administration is restricted'), findsOneWidget);
   });
 }
