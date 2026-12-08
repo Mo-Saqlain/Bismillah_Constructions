@@ -16,9 +16,18 @@ class SubScreen {
 /// swaps the body inline (no route push). Screens are built lazily on first
 /// visit and kept alive (state preserved) via an [IndexedStack].
 class TabScreenHost extends StatefulWidget {
-  const TabScreenHost({super.key, required this.screens, this.initialIndex = 0});
+  const TabScreenHost({
+    super.key,
+    required this.screens,
+    this.initialIndex = 0,
+    this.secondary = false,
+  });
   final List<SubScreen> screens;
   final int initialIndex;
+
+  /// A host nested inside another host's sub-tab (e.g. Reports → Ledgers).
+  /// Its strip is tinted and more compact so the two levels read apart.
+  final bool secondary;
 
   @override
   State<TabScreenHost> createState() => _TabScreenHostState();
@@ -53,6 +62,12 @@ class _TabScreenHostState extends State<TabScreenHost> {
 
   @override
   Widget build(BuildContext context) {
+    // Role-dependent entries (admin-only, always last) can disappear; fall
+    // back to the first screen rather than indexing past the end.
+    if (_selected >= widget.screens.length) {
+      _selected = 0;
+      _cache.removeWhere((i, _) => i >= widget.screens.length);
+    }
     // Ensure the visible screen is materialised this frame.
     _cache.putIfAbsent(_selected, () => _build(_selected));
 
@@ -63,6 +78,7 @@ class _TabScreenHostState extends State<TabScreenHost> {
           screens: widget.screens,
           selected: _selected,
           onSelect: _select,
+          secondary: widget.secondary,
         ),
         Expanded(
           child: IndexedStack(
@@ -83,17 +99,21 @@ class _SubTabStrip extends StatelessWidget {
     required this.screens,
     required this.selected,
     required this.onSelect,
+    required this.secondary,
   });
   final List<SubScreen> screens;
   final int selected;
   final ValueChanged<int> onSelect;
+  final bool secondary;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: secondary
+            ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
+            : Theme.of(context).cardColor,
         border: Border(
           bottom: BorderSide(color: scheme.outlineVariant, width: 1),
         ),
@@ -107,6 +127,7 @@ class _SubTabStrip extends StatelessWidget {
               _SubTab(
                 screen: screens[i],
                 selected: i == selected,
+                compact: secondary,
                 onTap: () => onSelect(i),
               ),
           ],
@@ -120,10 +141,12 @@ class _SubTab extends StatelessWidget {
   const _SubTab({
     required this.screen,
     required this.selected,
+    required this.compact,
     required this.onTap,
   });
   final SubScreen screen;
   final bool selected;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -133,7 +156,8 @@ class _SubTab extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: EdgeInsets.symmetric(
+            horizontal: compact ? 12 : 14, vertical: compact ? 8 : 11),
         decoration: BoxDecoration(
           // Windows-10 "pivot" look: a solid accent underline on the
           // selected tab, flat everywhere else.

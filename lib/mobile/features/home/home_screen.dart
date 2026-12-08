@@ -7,6 +7,7 @@ import 'package:bismillah_constructions/mobile/features/dashboard/dashboard_scre
 import 'package:bismillah_constructions/mobile/features/manage/manage_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/reports_screen.dart';
 import 'package:bismillah_constructions/mobile/features/settings/settings_screen.dart';
+import 'package:bismillah_constructions/mobile/features/transactions/transactions_screen.dart';
 
 /// Total vertical space the floating pill reserves at the bottom of
 /// the screen (pill height + bottom margin). Tab screens with a FAB
@@ -22,7 +23,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  /// Order: Home, Manage, Reports, Settings.
+  /// Order: Dashboard, Transactions, Manage, Reports (admin), Settings.
   static const _homeIndex = 0;
   int _index = _homeIndex;
 
@@ -47,6 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   List<Widget> _getTabs(bool isAdmin) => [
     const DashboardScreen(),
+    const TransactionsScreen(),
     const ManageScreen(),
     if (isAdmin) const ReportsScreen(),
     const SettingsScreen(),
@@ -56,7 +58,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     const _PillItem(
         icon: Icons.dashboard_outlined,
         selectedIcon: Icons.dashboard,
-        label: 'Home'),
+        label: 'Dashboard'),
+    const _PillItem(
+        icon: Icons.receipt_long_outlined,
+        selectedIcon: Icons.receipt_long,
+        label: 'Transactions'),
     const _PillItem(
         icon: Icons.tune_outlined,
         selectedIcon: Icons.tune,

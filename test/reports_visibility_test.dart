@@ -35,7 +35,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.bySemanticsLabel('Home'), findsOneWidget);
+    expect(find.bySemanticsLabel('Dashboard'), findsOneWidget);
+    expect(find.bySemanticsLabel('Transactions'), findsOneWidget);
     expect(find.bySemanticsLabel('Manage'), findsOneWidget);
     expect(find.bySemanticsLabel('Settings'), findsOneWidget);
     expect(find.bySemanticsLabel('Reports'), findsNothing);
@@ -132,6 +133,11 @@ void main() {
     expect(find.text('Reports'), findsNothing);
     expect(find.byIcon(Icons.assessment_outlined), findsNothing);
     expect(find.text('Dashboard'), findsWidgets);
+    final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+    expect(
+      [for (final d in rail.destinations) (d.label as Text).data],
+      ['Dashboard', 'Transactions', 'Manage', 'Settings'],
+    );
   });
 
   testWidgets('Admin user can see Reports in DesktopShell navigation rail', (tester) async {
@@ -167,6 +173,11 @@ void main() {
 
     expect(find.text('Reports'), findsWidgets);
     expect(find.byIcon(Icons.assessment_outlined), findsWidgets);
+    final rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+    expect(
+      [for (final d in rail.destinations) (d.label as Text).data],
+      ['Dashboard', 'Transactions', 'Manage', 'Reports', 'Settings'],
+    );
   });
 
   testWidgets('Regular user directly viewing ReportsTab on Desktop sees Access Denied', (tester) async {

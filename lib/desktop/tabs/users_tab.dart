@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/manage/user_management_screen.dart';
-import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
 import 'package:bismillah_constructions/desktop/widgets/tab_screen_host.dart';
 
-/// User & Owner administration tab for desktop. Restricted to
-/// administrators / superusers only. Handles access approvals, app user
-/// management, and personal owner draw transactions.
+/// User administration, shown as Manage → Users & Access. Restricted to
+/// administrators / superusers; the guard here is defence in depth on top of
+/// Manage hiding the entry for regular users.
 class UsersTab extends ConsumerWidget {
   const UsersTab({super.key});
 
@@ -32,6 +30,7 @@ class UsersTab extends ConsumerWidget {
     }
 
     return TabScreenHost(
+      secondary: true,
       screens: [
         SubScreen(
           Icons.vpn_key_outlined,
@@ -42,12 +41,6 @@ class UsersTab extends ConsumerWidget {
           Icons.manage_accounts_outlined,
           'App Users',
           (_) => const UserManagementScreen(initialIndex: 1),
-        ),
-        SubScreen(
-          Icons.logout_outlined,
-          'Personal / Owner Draw',
-          (reset) =>
-              TransactionFormScreen(kind: TxnKind.personalDraw, onSaved: reset),
         ),
       ],
     );
