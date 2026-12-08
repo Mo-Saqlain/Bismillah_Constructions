@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:bismillah_constructions/shared/data/models/app_user.dart';
+
 class LocalDb {
   LocalDb._();
   static final LocalDb instance = LocalDb._();
@@ -13,7 +15,7 @@ class LocalDb {
   /// through [open], which routes through [_onCreate] / [_onUpgrade] like
   /// normal.
   @visibleForTesting
-  Future<void> applySchemaForTests(Database db) => _onCreate(db, 22);
+  Future<void> applySchemaForTests(Database db) => _onCreate(db, 23);
 
   Database? _db;
   String? _dbPath;
@@ -49,7 +51,7 @@ class LocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 22,
+        version: 23,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -381,6 +383,8 @@ class LocalDb {
         END
       ''');
     }
+
+    await _createIsoUpdatedAtTriggers(db);
 
     // Seed default admin superuser (admin / Tech@123)
     await seedSuperuser(db);
@@ -991,6 +995,78 @@ class LocalDb {
         await db.execute('ALTER TABLE change_log ADD COLUMN username TEXT');
       } catch (_) {}
     }
+
+    if (oldVersion < 23) {
+      await _createIsoUpdatedAtTriggers(db);
+      // Rewriting updated_at changes it, so the bump-on-update trigger's
+      // `NEW.updated_at = OLD.updated_at` guard keeps it from firing — the
+      // instant is preserved, only the text form changes.
+      for (final t in _syncTables) {
+        await db.execute(
+          "UPDATE $t SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at) "
+          "WHERE updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] *'",
+        );
+      }
+      // Before v23 the user repository stamped these with zone-less LOCAL
+      // time, which the server reads as UTC (rows landed hours in the future
+      // and won every last-write-wins comparison). Convert to real UTC.
+      for (final t in ['app_users', 'access_requests']) {
+        final rows = await db.query(t, columns: ['id', 'created_at', 'updated_at']);
+        for (final r in rows) {
+          final fixed = <String, Object?>{};
+          for (final col in ['created_at', 'updated_at']) {
+            final v = r[col] as String?;
+            if (v == null || !v.contains('T') || _hasZone(v)) continue;
+            final parsed = DateTime.tryParse(v);
+            if (parsed != null) fixed[col] = parsed.toUtc().toIso8601String();
+          }
+          if (fixed.isNotEmpty) {
+            await db.update(t, fixed, where: 'id = ?', whereArgs: [r['id']]);
+          }
+        }
+      }
+    }
+  }
+
+  static bool _hasZone(String iso) =>
+      iso.endsWith('Z') || RegExp(r'[+-]\d\d:?\d\d$').hasMatch(iso);
+
+  static const _syncTables = <String>[
+    'projects',
+    'suppliers',
+    'banks',
+    'journal_entries',
+    'material_inventory',
+    'material_types',
+    'labour_types',
+    'counter_entities',
+    'notes',
+    'follow_ups',
+    'app_users',
+    'access_requests',
+  ];
+
+  /// v23. The `DEFAULT CURRENT_TIMESTAMP` on `updated_at` yields
+  /// "YYYY-MM-DD HH:MM:SS" while the push cursor is ISO-8601
+  /// ("YYYY-MM-DDTHH:MM:SS.sssZ"). The push query compares them as TEXT and
+  /// ' ' sorts before 'T', so a row inserted on the same UTC day as the cursor
+  /// looked older than it and wasn't pushed until the next UTC day. Normalise
+  /// on insert to the same instant in ISO form. Pulled server rows
+  /// ("...T...+00:00") don't match the GLOB, so they're never re-stamped
+  /// (which would make them ping-pong back to the server).
+  static Future<void> _createIsoUpdatedAtTriggers(DatabaseExecutor db) async {
+    for (final t in _syncTables) {
+      await db.execute('''
+        CREATE TRIGGER IF NOT EXISTS trg_iso_${t}_updated_on_insert
+        AFTER INSERT ON $t
+        FOR EACH ROW
+        WHEN NEW.updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] *'
+        BEGIN
+          UPDATE $t SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', NEW.updated_at)
+          WHERE rowid = NEW.rowid;
+        END
+      ''');
+    }
   }
 
   static Future<void> seedSuperuser(DatabaseExecutor db) async {
@@ -1001,19 +1077,8 @@ class LocalDb {
         whereArgs: ['admin'],
       );
       if (existing.isEmpty) {
-        // Hash for password "Tech@123"
-        // bismillah_salt_2026_Tech@123
-        final now = DateTime.now().toIso8601String();
-        // Calculate hash using string hashing algorithm matching AppUser.hashPassword
-        final bytes = p.Context().style == p.Style.windows
-            ? SystemEncoding().encode('bismillah_salt_2026_Tech@123')
-            : 'bismillah_salt_2026_Tech@123'.codeUnits;
-        int hash = 0x811c9dc5;
-        for (var b in bytes) {
-          hash ^= b;
-          hash = (hash * 0x01000193) & 0xFFFFFFFF;
-        }
-        final hashStr = hash.toRadixString(16).padLeft(8, '0');
+        final now = DateTime.now().toUtc().toIso8601String();
+        final hashStr = AppUser.hashPassword('Tech@123');
 
         await db.insert('app_users', {
           'id': 'user-admin-superuser',

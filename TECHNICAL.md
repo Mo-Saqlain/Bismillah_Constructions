@@ -619,6 +619,9 @@ flutter analyze --no-fatal-infos              # static analysis
 | v18     | `service_fee_type` (`'percent'` / `'fixed'`, default `'percent'`) + `service_fee_amount` on projects, so a Labour-Rate service fee can be a flat rupee amount instead of a percentage |
 | v19     | `whatsapp` (client number) on projects, for the post-transaction WhatsApp confirmation. Suppliers reuse their existing `phone` column |
 | v20     | `pending_pull` table — a **local-only** retry buffer (not synced to Supabase) for pulled rows whose FK parent isn't present yet. The pull buffers such orphans; every sync re-attempts them after pulling parents, so a child synced before/without its parent self-heals once the parent arrives |
+| v21     | `app_users` + `access_requests` tables (synced) with bump triggers; default `admin` superuser seeded |
+| v22     | `change_log.username` — the acting user is stamped on every audit row |
+| v23     | `AFTER INSERT` triggers on every synced table normalise a `DEFAULT CURRENT_TIMESTAMP` `updated_at` (`YYYY-MM-DD HH:MM:SS`) to ISO-8601 UTC. The push query compares `updated_at > cursor` as TEXT and `' '` sorts before `'T'`, so new rows were skipped until the next UTC day. Existing rows normalised; zone-less local `app_users`/`access_requests` timestamps converted to UTC |
 
 ---
 

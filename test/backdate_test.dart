@@ -147,4 +147,94 @@ void main() {
     expect(entries.first.description, contains('Opening balance'));
     expect(entries.first.createdAt.isBefore(entries[1].createdAt), isTrue);
   });
+
+  test('Backdating moves BOTH legs of a wallet opening balance', () async {
+    await ledgerRepo.setBankOpeningBalance(
+      bankAccount: Accounts.cash,
+      amount: 50000,
+      createdAt: DateTime(2026, 9, 1),
+    );
+    final project = await entityRepo.createProject(
+      name: 'Wallet backdate',
+      model: ProjectModel.withMaterial,
+      budget: 100000,
+    );
+    await ledgerRepo.postReceiveFromProject(
+      amount: 1000,
+      projectId: project.id,
+      receivedInto: Accounts.cash,
+      createdAt: DateTime(2026, 8, 1),
+    );
+
+    final rows = await db.query('journal_entries',
+        where: "description = 'Opening balance' AND is_deleted = 0");
+    expect(rows, hasLength(2));
+    final dates = rows.map((r) => r['created_at']).toSet();
+    expect(dates, hasLength(1),
+        reason: 'wallet and equity legs must share one date');
+    expect(DateTime.parse(dates.single as String)
+        .isBefore(DateTime(2026, 8, 1).toUtc()), isTrue);
+  });
+
+  test('Replacing an opening balance soft-deletes the old one (sync-safe)',
+      () async {
+    final supplier = await entityRepo.createSupplier(name: 'OB Supplier');
+    await ledgerRepo.setSupplierOpeningBalance(
+        supplierId: supplier.id, amount: 1000);
+    await ledgerRepo.setSupplierOpeningBalance(
+        supplierId: supplier.id, amount: 2500);
+
+    final all = await db.query('journal_entries',
+        where: "supplier_id = ? AND description LIKE 'Opening balance%'",
+        whereArgs: [supplier.id]);
+    // Old pair kept as a tombstone so the deletion propagates on sync.
+    expect(all.where((r) => r['is_deleted'] == 1), hasLength(2));
+    expect(all.where((r) => r['is_deleted'] == 0), hasLength(2));
+    expect(await ledgerRepo.supplierPayableBalance(supplier.id), 2500);
+  });
+
+  test('Audit timestamp of a backdated post is when it was recorded',
+      () async {
+    final project = await entityRepo.createProject(
+      name: 'Audit time',
+      model: ProjectModel.withMaterial,
+      budget: 1000,
+    );
+    final before = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
+    final txnId = await ledgerRepo.postReceiveFromProject(
+      amount: 100,
+      projectId: project.id,
+      receivedInto: Accounts.cash,
+      createdAt: DateTime(2025, 1, 1),
+    );
+    final log = await db.query('change_log',
+        where: 'entity_id = ?', whereArgs: [txnId]);
+    expect(log, hasLength(1));
+    expect(DateTime.parse(log.single['timestamp'] as String).isAfter(before),
+        isTrue);
+  });
+
+  test('Editing without a date keeps the original transaction date', () async {
+    final project = await entityRepo.createProject(
+      name: 'Edit date',
+      model: ProjectModel.withMaterial,
+      budget: 1000,
+    );
+    final original = DateTime.utc(2026, 3, 10, 12);
+    final txnId = await ledgerRepo.postReceiveFromProject(
+      amount: 100,
+      projectId: project.id,
+      receivedInto: Accounts.cash,
+      createdAt: original,
+    );
+    await ledgerRepo.updateTransaction(
+      transactionId: txnId,
+      debitAccount: Accounts.cash,
+      creditAccount: Accounts.projectRevenue,
+      amount: 150,
+      projectId: project.id,
+    );
+    final rows = await ledgerRepo.entriesForTransaction(txnId);
+    expect(rows.every((e) => e.createdAt.isAtSameMomentAs(original)), isTrue);
+  });
 }

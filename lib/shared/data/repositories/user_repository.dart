@@ -89,7 +89,7 @@ class UserRepository {
       throw Exception('Username "$trimmed" is already taken.');
     }
 
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     final user = AppUser(
       id: _uuid.v4(),
       username: trimmed,
@@ -107,7 +107,7 @@ class UserRepository {
 
   /// Update user status ('active' or 'revoked')
   Future<void> updateUserStatus(String userId, String status) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     await _db.update(
       'app_users',
       {
@@ -121,7 +121,7 @@ class UserRepository {
 
   /// Update user role ('admin' or 'user')
   Future<void> updateUserRole(String userId, String role) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     await _db.update(
       'app_users',
       {
@@ -135,7 +135,7 @@ class UserRepository {
 
   /// Update user password
   Future<void> updateUserPassword(String userId, String newPassword) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     await _db.update(
       'app_users',
       {
@@ -149,7 +149,7 @@ class UserRepository {
 
   /// Soft-delete user
   Future<void> deleteUser(String userId) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     await _db.update(
       'app_users',
       {
@@ -189,7 +189,7 @@ class UserRepository {
     String? tenantId,
   }) async {
     final trimmed = username.trim();
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     final req = AccessRequest(
       id: _uuid.v4(),
       username: trimmed,
@@ -207,7 +207,7 @@ class UserRepository {
 
   /// Update access request status ('approved' or 'rejected')
   Future<void> updateAccessRequestStatus(String requestId, String status) async {
-    final now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
     await _db.update(
       'access_requests',
       {

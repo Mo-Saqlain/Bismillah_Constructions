@@ -619,11 +619,16 @@ class _TransactionFormScreenState
               // ── Entry Date (Backdating) ──────────────────────────────────
               InkWell(
                 onTap: () async {
+                  // Backdating only: a future-dated entry would sit outside
+                  // every "as of today" balance until that day arrives. An
+                  // already-future txn being edited stays selectable so
+                  // initialDate <= lastDate holds.
+                  final today = DateTime.now();
                   final picked = await showDatePicker(
                     context: context,
                     initialDate: _selectedDate,
                     firstDate: DateTime(2000),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
+                    lastDate: _selectedDate.isAfter(today) ? _selectedDate : today,
                   );
                   if (picked != null) {
                     setState(() {

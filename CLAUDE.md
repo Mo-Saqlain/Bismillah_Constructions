@@ -281,8 +281,8 @@ Setup `installer/bismillah.iss`).
   prompt lives in `transaction_form_screen.dart`.
 - **Backup / restore** — `lib/shared/data/services/backup_service.dart`; UI in
   `settings/backups_list_screen.dart` and `common/restore_gateway.dart`.
-- **Migrations** — `lib/shared/data/db/local_db.dart` `_migrate`. v1..v20
-  (v20 = the local-only `pending_pull` orphan-retry buffer).
+- **Migrations** — `lib/shared/data/db/local_db.dart` `_migrate`. v1..v23
+  (v20 = the local-only `pending_pull` orphan-retry buffer; v23 = ISO `updated_at` on insert).
 - **Cloud sync** — `lib/shared/data/sync/sync_service.dart` (`syncNow`,
   `fullRepull`, `fullRepush`, `diagnostics`, `SyncTableDiag`, plus the
   `pending_pull` buffer helpers `_bufferOrphans` / `_flushPending`).

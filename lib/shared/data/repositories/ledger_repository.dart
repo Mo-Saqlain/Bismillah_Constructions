@@ -109,6 +109,7 @@ class LedgerRepository {
     final txnId = _uuid.v4();
     final now = (createdAt ?? DateTime.now()).toUtc();
     final dev = await _deviceId();
+    final user = await _activeUsername();
     final cashLikeIds = await cashLikeAccountIds();
 
     await _db.transaction((txn) async {
@@ -137,37 +138,16 @@ class LedgerRepository {
       await txn.insert('journal_entries', debitRow);
       await txn.insert('journal_entries', creditRow);
 
-      // Keep opening balance timestamp before any backdated operational transaction
-      final isOpening = description?.startsWith('Opening balance') ?? false;
-      if (!isOpening) {
-        final preTime = now.subtract(const Duration(seconds: 1)).toIso8601String();
-        if (projectId != null && projectId.isNotEmpty) {
-          await txn.rawUpdate(
-            "UPDATE journal_entries SET created_at = ? "
-            "WHERE project_id = ? AND description LIKE 'Opening balance%' "
-            "AND created_at >= ? AND is_deleted = 0",
-            [preTime, projectId, now.toIso8601String()],
-          );
-        }
-        if (supplierId != null && supplierId.isNotEmpty) {
-          await txn.rawUpdate(
-            "UPDATE journal_entries SET created_at = ? "
-            "WHERE supplier_id = ? AND description LIKE 'Opening balance%' "
-            "AND created_at >= ? AND is_deleted = 0",
-            [preTime, supplierId, now.toIso8601String()],
-          );
-        }
-        for (final acct in [debitAccount.id, creditAccount.id]) {
-          if (cashLikeIds.contains(acct)) {
-            await txn.rawUpdate(
-              "UPDATE journal_entries SET created_at = ? "
-              "WHERE account_id = ? AND description LIKE 'Opening balance%' "
-              "AND created_at >= ? AND is_deleted = 0",
-              [preTime, acct, now.toIso8601String()],
-            );
-          }
-        }
-      }
+      await _keepOpeningBalancesFirst(
+        txn,
+        at: now,
+        description: description,
+        projectId: projectId,
+        supplierId: supplierId,
+        cashAccountIds: [debitAccount.id, creditAccount.id]
+            .where(cashLikeIds.contains)
+            .toList(),
+      );
 
       // Audit the creation so the Activity Log reflects normal use, not just
       // edits/deletes. Every ledger write funnels through _post, so this is
@@ -182,12 +162,49 @@ class LedgerRepository {
             action: ChangeAction.create,
             newData: jsonEncode([debitRow, creditRow]),
             deviceId: dev,
-            timestamp: now,
+            username: user,
+            // When it was recorded, not the (possibly backdated) txn date.
+            timestamp: DateTime.now().toUtc(),
           ).toMap());
     });
 
     _fireCommit();
     return txnId;
+  }
+
+  /// Keeps any opening balance strictly before a (possibly backdated)
+  /// operational transaction on the same project / supplier / wallet, so
+  /// running balances start from it. Moves BOTH legs of the opening-balance
+  /// transaction (matched by transaction_id) — moving only the wallet leg
+  /// would leave its Owner's Equity leg on a different date and split the
+  /// pair across report windows.
+  Future<void> _keepOpeningBalancesFirst(
+    DatabaseExecutor txn, {
+    required DateTime at,
+    String? description,
+    String? projectId,
+    String? supplierId,
+    List<String> cashAccountIds = const [],
+  }) async {
+    if (description?.startsWith('Opening balance') ?? false) return;
+    final preTime = at.subtract(const Duration(seconds: 1)).toIso8601String();
+    final atStr = at.toIso8601String();
+    final scopes = <(String, String)>[
+      if (projectId != null && projectId.isNotEmpty) ('project_id', projectId),
+      if (supplierId != null && supplierId.isNotEmpty)
+        ('supplier_id', supplierId),
+      for (final a in cashAccountIds) ('account_id', a),
+    ];
+    for (final (col, value) in scopes) {
+      await txn.rawUpdate(
+        'UPDATE journal_entries SET created_at = ? '
+        'WHERE is_deleted = 0 AND transaction_id IN ('
+        '  SELECT transaction_id FROM journal_entries '
+        "  WHERE $col = ? AND description LIKE 'Opening balance%' "
+        '  AND created_at >= ? AND is_deleted = 0)',
+        [preTime, value, atStr],
+      );
+    }
   }
 
   // -------------------- Canonical transactions --------------------
@@ -585,7 +602,7 @@ class LedgerRepository {
 
     for (final r in rows) {
       final txnId = r['transaction_id'] as String;
-      await hardDeleteTransaction(txnId, note: 'Replacing project opening balance');
+      await softDeleteTransaction(txnId, note: 'Replacing project opening balance');
     }
 
     if (amount != 0) {
@@ -644,7 +661,7 @@ class LedgerRepository {
 
     for (final r in rows) {
       final txnId = r['transaction_id'] as String;
-      await hardDeleteTransaction(txnId, note: 'Replacing supplier opening balance');
+      await softDeleteTransaction(txnId, note: 'Replacing supplier opening balance');
     }
 
     if (amount != 0) {
@@ -699,7 +716,7 @@ class LedgerRepository {
 
     for (final r in rows) {
       final txnId = r['transaction_id'] as String;
-      await hardDeleteTransaction(txnId, note: 'Replacing bank opening balance');
+      await softDeleteTransaction(txnId, note: 'Replacing bank opening balance');
     }
 
     if (amount > 0) {
@@ -977,7 +994,9 @@ class LedgerRepository {
       throw ArgumentError('Transaction $transactionId not found.');
     }
 
-    final now = (createdAt ?? DateTime.now()).toUtc();
+    // No date given = keep the original date; an edit must never silently
+    // re-date the transaction to today.
+    final now = (createdAt ?? existingRows.first.createdAt).toUtc();
     final dev = await _deviceId();
     final user = await _activeUsername();
     final cashLikeIds = await cashLikeAccountIds();
@@ -1027,37 +1046,16 @@ class LedgerRepository {
       await txn.insert('journal_entries', debitRow);
       await txn.insert('journal_entries', creditRow);
 
-      // Keep opening balance timestamp before any backdated operational transaction
-      final isOpening = description?.startsWith('Opening balance') ?? false;
-      if (!isOpening) {
-        final preTime = now.subtract(const Duration(seconds: 1)).toIso8601String();
-        if (projectId != null && projectId.isNotEmpty) {
-          await txn.rawUpdate(
-            "UPDATE journal_entries SET created_at = ? "
-            "WHERE project_id = ? AND description LIKE 'Opening balance%' "
-            "AND created_at >= ? AND is_deleted = 0",
-            [preTime, projectId, now.toIso8601String()],
-          );
-        }
-        if (supplierId != null && supplierId.isNotEmpty) {
-          await txn.rawUpdate(
-            "UPDATE journal_entries SET created_at = ? "
-            "WHERE supplier_id = ? AND description LIKE 'Opening balance%' "
-            "AND created_at >= ? AND is_deleted = 0",
-            [preTime, supplierId, now.toIso8601String()],
-          );
-        }
-        for (final acct in [debitAccount.id, creditAccount.id]) {
-          if (cashLikeIds.contains(acct)) {
-            await txn.rawUpdate(
-              "UPDATE journal_entries SET created_at = ? "
-              "WHERE account_id = ? AND description LIKE 'Opening balance%' "
-              "AND created_at >= ? AND is_deleted = 0",
-              [preTime, acct, now.toIso8601String()],
-            );
-          }
-        }
-      }
+      await _keepOpeningBalancesFirst(
+        txn,
+        at: now,
+        description: description,
+        projectId: projectId,
+        supplierId: supplierId,
+        cashAccountIds: [debitAccount.id, creditAccount.id]
+            .where(cashLikeIds.contains)
+            .toList(),
+      );
 
       final existingMatRows = await txn.query(
         'material_inventory',
@@ -1098,9 +1096,12 @@ class LedgerRepository {
         await txn.insert('material_inventory', itemMap);
       } else if (existingMatRows.isNotEmpty &&
           (materialType == null || materialType.isEmpty)) {
-        await txn.delete(
+        // Soft, not hard: a hard delete never reaches other devices (sync
+        // only carries is_deleted), so they'd keep counting the purchase.
+        await txn.update(
           'material_inventory',
-          where: 'transaction_id = ?',
+          {'is_deleted': 1, 'deleted_at': DateTime.now().toUtc().toIso8601String()},
+          where: 'transaction_id = ? AND is_deleted = 0',
           whereArgs: [transactionId],
         );
       }
@@ -1117,7 +1118,7 @@ class LedgerRepository {
           note: 'Updated transaction $transactionId',
           deviceId: dev,
           username: user,
-          timestamp: now,
+          timestamp: DateTime.now().toUtc(),
         ).toMap(),
       );
     });
