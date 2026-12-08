@@ -118,22 +118,71 @@ class _SubTabStrip extends StatelessWidget {
           bottom: BorderSide(color: scheme.outlineVariant, width: 1),
         ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      // Grid, not scroll: every tab gets the same width and wraps onto the
+      // next row in aligned columns, so all sub-tabs stay visible.
+      child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          children: [
-            for (var i = 0; i < screens.length; i++)
-              _SubTab(
-                screen: screens[i],
-                selected: i == selected,
-                compact: secondary,
-                onTap: () => onSelect(i),
-              ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final padX = secondary ? 12.0 : 14.0;
+            final measure = _measureCell(context, padX);
+            final avail = constraints.maxWidth;
+            final cols = screens.isEmpty
+                ? 1
+                : (avail / measure).floor().clamp(1, screens.length);
+            final rows = (screens.length / cols).ceil();
+            // One row keeps its natural uniform width (a classic tab strip);
+            // several rows stretch to fill the width so the grid has no
+            // ragged right edge. floor() guards against rounding overflow.
+            final cellW = rows > 1 ? (avail / cols).floorToDouble() : measure;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var r = 0; r < rows; r++)
+                  Row(
+                    children: [
+                      for (var c = 0; c < cols; c++)
+                        SizedBox(
+                          width: cellW,
+                          child: r * cols + c < screens.length
+                              ? _SubTab(
+                                  screen: screens[r * cols + c],
+                                  selected: r * cols + c == selected,
+                                  compact: secondary,
+                                  onTap: () => onSelect(r * cols + c),
+                                )
+                              : null,
+                        ),
+                    ],
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
+  }
+
+  /// Width of the widest tab (icon + gap + bold label + padding) — the
+  /// uniform cell width. Measured in the bold weight the selected tab uses
+  /// so selecting never makes a label overflow its cell.
+  double _measureCell(BuildContext context, double padX) {
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = 0.0;
+    for (final sc in screens) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: sc.label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (tp.width > widest) widest = tp.width;
+      tp.dispose();
+    }
+    return (padX * 2 + 17 + 7 + widest).ceilToDouble() + 2;
   }
 }
 
@@ -157,7 +206,9 @@ class _SubTab extends StatelessWidget {
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(
-            horizontal: compact ? 12 : 14, vertical: compact ? 8 : 11),
+          horizontal: compact ? 12 : 14,
+          vertical: compact ? 8 : 11,
+        ),
         decoration: BoxDecoration(
           // Windows-10 "pivot" look: a solid accent underline on the
           // selected tab, flat everywhere else.
@@ -169,16 +220,20 @@ class _SubTab extends StatelessWidget {
           ),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(screen.icon, size: 17, color: fg),
             const SizedBox(width: 7),
-            Text(
-              screen.label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
+            Flexible(
+              child: Text(
+                screen.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: fg,
+                ),
               ),
             ),
           ],
