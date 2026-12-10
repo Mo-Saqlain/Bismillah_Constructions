@@ -38,10 +38,12 @@ Two shipped platforms now: **Android** (phone) and **Windows** (desktop).
   `HomeScreen`, the mobile screens). Entrypoint `lib/main.dart` (initialises
   Supabase + cloud sync).
 - `lib/desktop/` — the **Windows** UI: `desktop_app.dart`, `desktop_shell.dart`
-  (retractable left `NavigationRail`), `desktop_theme.dart` (boxy Win-10
-  look), `tabs/` (one per rail destination, each a `TabScreenHost` with a
-  Win-10 sub-tab strip that embeds shared/mobile screens), `screens/`
-  (desktop-only screens like the Trial Balance), `widgets/`. Entrypoint
+  (retractable left `NavigationRail` with the same five destinations as the
+  phone: Dashboard, Transactions, Manage, Reports [admin], Settings),
+  `desktop_theme.dart` (boxy Win-10 look), `tabs/` (one per rail
+  destination, each a `TabScreenHost` whose sub-tabs wrap into an aligned
+  grid and embed shared/mobile screens), `screens/` (desktop-only screens:
+  the multi-row Material / Labour expense sheets), `widgets/`. Entrypoint
   `lib/main_desktop.dart` — **local-only: no Supabase, no cloud sync**
   (`SyncService` is inert because `SUPABASE_URL`/`ANON_KEY` aren't defined in
   the desktop build; `syncNow()` returns immediately).
@@ -138,6 +140,19 @@ Setup `installer/bismillah.iss`).
   received); the LR archive gate (`ledgerNet == 0`) still enforces
   settlement, unchanged, because the fee is posted the same way (Dr
   Project Revenue / Cr Service Fee Income).
+- **Desktop expense sheets post row by row, not atomically.** The Material
+  and Labour sheets (`desktop/screens/expense_sheet_screen.dart`, logic in
+  `shared/data/services/expense_sheet_service.dart`) replace the single
+  Material Buy / Labour Payment / Labour on Credit forms on desktop. Each
+  row goes through the canonical `post*` method (so invariants 1, 3 and 5
+  hold), but `_post` opens its own SQL transaction and sqflite can't nest
+  them, so a sheet can't be one transaction. Instead every row is validated
+  before anything posts, and on a mid-sheet failure the saved rows are
+  removed from the grid so a retry can't double-post. Rows get timestamps
+  1 ms apart (clamped to the chosen day) so ledger order = sheet order,
+  which FIFO aging and the labour smart-settle depend on. Memo text comes
+  from `shared/core/txn_memo.dart`, shared with the single form. Editing a
+  saved entry from History still opens the single form.
 - **WhatsApp-on-transaction is a deep link, not an API.** After a
   transaction saves, `_maybePromptWhatsApp` offers to open WhatsApp
   (`wa.me/<number>?text=…` via `url_launcher`) pre-filled to the

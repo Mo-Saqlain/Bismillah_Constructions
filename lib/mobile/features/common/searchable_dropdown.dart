@@ -70,8 +70,17 @@ class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
       final text = _labelFor(widget.value);
       if (_controller.text != text) _controller.text = text;
       // Keep the FormField's value in step so validate() sees the real
-      // selection after an external change.
-      _fieldKey.currentState?.didChange(widget.value);
+      // selection after an external change. Deferred to after this frame:
+      // didChange() rebuilds the enclosing Form, and didUpdateWidget runs
+      // while that Form's subtree is mid-build ("setState() called during
+      // build"). Reads widget.value at callback time so the latest wins.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final field = _fieldKey.currentState;
+        if (field != null && field.value != widget.value) {
+          field.didChange(widget.value);
+        }
+      });
     }
   }
 
@@ -119,7 +128,8 @@ class _SearchableDropdownState<T> extends State<SearchableDropdown<T>> {
         enableFilter: true,
         requestFocusOnTap: true,
         expandedInsets: EdgeInsets.zero,
-        label: Text(widget.labelText),
+        // Empty label = no floating label (grid cells under a column header).
+        label: widget.labelText.isEmpty ? null : Text(widget.labelText),
         hintText: widget.hintText,
         errorText: state.errorText,
         dropdownMenuEntries: entries,

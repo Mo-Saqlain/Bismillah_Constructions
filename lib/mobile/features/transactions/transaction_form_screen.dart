@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/money_input.dart';
+import 'package:bismillah_constructions/shared/core/txn_memo.dart';
 import 'package:bismillah_constructions/shared/core/whatsapp.dart';
 import 'package:bismillah_constructions/shared/data/models/labour_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
@@ -210,29 +211,13 @@ class _TransactionFormScreenState
           // When omitted, the buy is tracked by its memo alone.
           final qtyText = _quantityCtrl.text.trim();
           final qty = qtyText.isEmpty ? null : double.tryParse(qtyText);
-          // Strip a trailing ".0" so "100.0 bag" reads as "100 bag".
-          String trimZero(double v) {
-            final s = v.toStringAsFixed(2);
-            return s.endsWith('.00')
-                ? s.substring(0, s.length - 3)
-                : (s.endsWith('0') ? s.substring(0, s.length - 1) : s);
-          }
-          // Build the qty / unit-price memo fragments only when a quantity
-          // was entered. A quantity-less buy reads e.g.
-          //   "Cement · for foundation"
-          // while a quantified one reads e.g.
-          //   "Cement · 100 bag · @ Rs 1,000/bag · for foundation".
-          String? qtyStr;
-          String? unitPriceStr;
-          if (qty != null && qty > 0) {
-            final unitPrice = amount / qty;
-            qtyStr = '${trimZero(qty)}${uom.isNotEmpty ? ' $uom' : ''}';
-            unitPriceStr = uom.isNotEmpty
-                ? '@ Rs ${trimZero(unitPrice)}/$uom'
-                : '@ Rs ${trimZero(unitPrice)}';
-          }
-          final fullMemo =
-              [_materialType!, ?qtyStr, ?unitPriceStr, ?desc].join(' · ');
+          final fullMemo = buildMaterialMemo(
+            materialType: _materialType!,
+            uom: uom,
+            amount: amount,
+            quantity: qty,
+            description: desc,
+          );
 
           // Branch on the counter-purchase toggle. Both paths book the
           // cost against Material Costs + log the inventory row with the
@@ -293,12 +278,8 @@ class _TransactionFormScreenState
           throw StateError(
               'Use Material Buy with the counter-purchase toggle.');
         case TxnKind.labourPayment:
-          final memo = [
-            if (_labourTypeName != null && _labourTypeName!.isNotEmpty)
-              _labourTypeName!,
-            ?desc,
-          ].join(' · ');
-          final fullDesc = memo.isEmpty ? null : memo;
+          final fullDesc =
+              buildLabourMemo(labourType: _labourTypeName, description: desc);
           if (widget.editingTxnId != null) {
             final drAcct = _existingDrAccountId == Accounts.supplierPayables.id
                 ? Accounts.supplierPayables
@@ -325,13 +306,8 @@ class _TransactionFormScreenState
           }
         case TxnKind.labourCredit:
           final n = int.tryParse(_workerCountCtrl.text.trim());
-          final memo = [
-            if (_labourTypeName != null && _labourTypeName!.isNotEmpty)
-              _labourTypeName!,
-            if (n != null && n > 0) '$n worker${n == 1 ? '' : 's'}',
-            ?desc,
-          ].join(' · ');
-          final fullDesc = memo.isEmpty ? null : memo;
+          final fullDesc = buildLabourMemo(
+              labourType: _labourTypeName, workers: n, description: desc);
           if (widget.editingTxnId != null) {
             await ledger.updateTransaction(
               transactionId: widget.editingTxnId!,

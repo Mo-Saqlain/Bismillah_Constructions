@@ -8,7 +8,6 @@ import 'package:bismillah_constructions/mobile/features/manage/material_types_sc
 import 'package:bismillah_constructions/mobile/features/parties/banks_screen.dart';
 import 'package:bismillah_constructions/mobile/features/parties/parties_screen.dart';
 import 'package:bismillah_constructions/mobile/features/projects/projects_screen.dart';
-import 'package:bismillah_constructions/desktop/screens/project_create_screen.dart';
 import 'package:bismillah_constructions/desktop/tabs/users_tab.dart';
 import 'package:bismillah_constructions/desktop/widgets/tab_screen_host.dart';
 
@@ -26,8 +25,6 @@ class ManageTab extends ConsumerWidget {
       screens: [
         SubScreen(Icons.apartment_outlined, 'Projects',
             (_) => const ProjectsScreen()),
-        SubScreen(Icons.add_business_outlined, 'New Project',
-            (reset) => ProjectCreateScreen(onSaved: reset)),
         SubScreen(Icons.local_shipping_outlined, 'Suppliers',
             (_) => const SuppliersScreen()),
         SubScreen(Icons.account_balance_outlined, 'Banks & Wallets',
