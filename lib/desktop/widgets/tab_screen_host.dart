@@ -15,6 +15,8 @@ class SubScreen {
 /// Hosts a set of screens behind a horizontal sub-tab strip. Clicking a tab
 /// swaps the body inline (no route push). Screens are built lazily on first
 /// visit and kept alive (state preserved) via an [IndexedStack].
+const _kMaxCols = 4;
+
 class TabScreenHost extends StatefulWidget {
   const TabScreenHost({
     super.key,
@@ -127,14 +129,12 @@ class _SubTabStrip extends StatelessWidget {
             final padX = secondary ? 12.0 : 14.0;
             final measure = _measureCell(context, padX);
             final avail = constraints.maxWidth;
-            final cols = screens.isEmpty
-                ? 1
-                : (avail / measure).floor().clamp(1, screens.length);
-            final rows = (screens.length / cols).ceil();
-            // One row keeps its natural uniform width (a classic tab strip);
-            // several rows stretch to fill the width so the grid has no
-            // ragged right edge. floor() guards against rounding overflow.
-            final cellW = rows > 1 ? (avail / cols).floorToDouble() : measure;
+            // At most four per row, and always quarter-width cells (unless the
+            // window is too narrow for four), so every tab's grid lines up the
+            // same way regardless of how many sub-tabs it has.
+            final cols = (avail / measure).floor().clamp(1, _kMaxCols);
+            final rows = screens.isEmpty ? 0 : (screens.length / cols).ceil();
+            final cellW = (avail / cols).floorToDouble();
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

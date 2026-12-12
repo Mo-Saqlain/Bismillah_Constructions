@@ -42,35 +42,61 @@ List<Rect> _cells(WidgetTester tester) => [
             .first),
     ];
 
-void main() {
-  // The test font is far wider than a real one, so derive window widths
-  // from the measured cell width instead of hard-coding pixels.
-  Future<double> naturalCellWidth(WidgetTester tester) async {
-    await _pump(tester, 6000);
-    final cells = _cells(tester);
-    expect(cells.map((r) => r.top).toSet().length, 1,
-        reason: 'a very wide window keeps every tab on one row');
-    return cells.first.width;
-  }
+/// Columns in the first row of the grid.
+int _firstRowCols(List<Rect> cells) =>
+    cells.where((r) => r.top == cells.first.top).length;
 
-  testWidgets('wide window: one row of equal-width tabs', (tester) async {
-    final w = await naturalCellWidth(tester);
+void main() {
+  testWidgets('wide window: never more than four sub-tabs per row',
+      (tester) async {
+    const width = 6000.0;
+    await _pump(tester, width);
     expect(tester.takeException(), isNull);
 
     final cells = _cells(tester);
     expect(cells.map((r) => r.width).toSet().length, 1);
-    // Natural width, not stretched across the whole window.
-    expect(cells.first.width, w);
-    expect(cells.last.right, lessThan(6000 - 100));
+    // 7 tabs at 4 per row = 2 rows, columns aligned.
+    final tops = cells.map((r) => r.top).toSet().toList()..sort();
+    expect(tops.length, 2);
+    expect(_firstRowCols(cells), 4);
+    for (var i = 0; i < cells.length; i++) {
+      expect(cells[i].left, cells[i % 4].left);
+    }
+    // Quarter-width cells fill the strip (6px padding each side).
+    expect(cells[3].right, closeTo(width - 6, 4));
+  });
+
+  testWidgets('few sub-tabs keep the same quarter-width cells', (tester) async {
+    const width = 6000.0;
+    tester.view.physicalSize = const Size(width, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TabScreenHost(screens: [
+          SubScreen(Icons.circle, 'A', (_) => const Text('a')),
+          SubScreen(Icons.circle, 'B', (_) => const Text('b')),
+        ]),
+      ),
+    ));
+    final a = tester.getRect(
+        find.ancestor(of: find.text('A'), matching: find.byType(InkWell)).first);
+    expect(a.width, closeTo((width - 12) / 4, 1));
   });
 
   testWidgets('narrow window: sub-tabs form an aligned grid, not a scroller',
       (tester) async {
-    final natural = await naturalCellWidth(tester);
-    // Room for exactly 3 columns, with a little slack that must be spread
-    // across the cells rather than left as a ragged right edge.
-    final width = natural * 3 + 12 + 40;
-    await _pump(tester, width);
+    // The test font is far wider than a real one, so find a window width
+    // that fits exactly 3 columns instead of hard-coding pixels.
+    var width = 3000.0;
+    while (true) {
+      await _pump(tester, width);
+      if (_firstRowCols(_cells(tester)) == 3) break;
+      width -= 10;
+    }
 
     expect(find.byType(SingleChildScrollView), findsNothing);
     expect(tester.takeException(), isNull);
