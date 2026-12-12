@@ -58,7 +58,7 @@ class IncomeTrendScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               Text(
                 'Income is money received from projects. Costs include '
-                'material, labour and owner draws.',
+                'material (incl. labour contractors) and owner draws.',
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),

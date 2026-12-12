@@ -176,7 +176,7 @@ class PdfGenerator {
 
   static Future<void> previewSupplierLedger(SupplierLedgerData d) async {
     await _emit(await _buildSupplierLedger(d),
-        'Material Supplier Ledger — ${d.supplierName}');
+        'Supplier Ledger — ${d.supplierName}');
   }
 
   static Future<void> previewBankLedger(BankLedgerData d) async {
@@ -248,7 +248,8 @@ class PdfGenerator {
               style: pw.TextStyle(
                   fontSize: 12, fontWeight: pw.FontWeight.bold)),
           _line('  Material Costs', d.materialCosts),
-          _line('  Labour Costs', d.labourCosts),
+          if (d.labourCosts != 0)
+            _line('  Labour Costs (legacy)', d.labourCosts),
           if (d.personalDraw > 0)
             _line('  Personal Draw', d.personalDraw),
           _line('  Total Costs', d.totalCosts, bold: true),
@@ -427,7 +428,7 @@ class PdfGenerator {
 
     doc.addPage(pw.MultiPage(
       build: (ctx) => [
-        _header('Material Supplier Ledger', subtitle.toString()),
+        _header('Supplier Ledger', subtitle.toString()),
         pw.SizedBox(height: 12),
         pw.TableHelper.fromTextArray(
           headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),

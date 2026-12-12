@@ -29,14 +29,12 @@ class TransactionsTab extends ConsumerWidget {
       screens: [
         SubScreen(Icons.receipt_long_outlined, 'History',
             (_) => const TransactionHistoryScreen()),
-        // Multi-row sheets replace the single Material Buy / Labour Payment /
-        // Labour on Credit forms on desktop: the checkbox per row picks
-        // cash-vs-credit (unticked = on credit). Editing
-        // an existing entry from History still opens the single form.
+        // The multi-row sheet replaces the single Material Buy form on
+        // desktop: the checkbox per row picks cash-vs-credit (unticked = on
+        // credit). Editing an existing entry from History still opens the
+        // single form.
         SubScreen(Icons.shopping_cart_outlined, 'Material Buy',
-            (_) => const ExpenseSheetScreen(kind: ExpenseSheetKind.material)),
-        SubScreen(Icons.engineering_outlined, 'Labour',
-            (_) => const ExpenseSheetScreen(kind: ExpenseSheetKind.labour)),
+            (_) => const ExpenseSheetScreen()),
         form(Icons.local_shipping_outlined, TxnKind.supplierPay),
         form(Icons.south_west, TxnKind.receiveFromProject),
         form(Icons.swap_horiz_outlined, TxnKind.walletTransfer),

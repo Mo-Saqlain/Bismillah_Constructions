@@ -80,13 +80,12 @@ class _SupplierLedgerScreenState extends ConsumerState<SupplierLedgerScreen> {
     }).toList();
   }
 
-  /// FBR-style party meta line (NTN/CNIC + category + tax status).
+  /// FBR-style party meta line (NTN/CNIC + tax status).
   /// Empty string when nothing useful is on file.
   String _partyMeta(Party s) {
     final parts = <String>[
       if (s.phone != null && s.phone!.isNotEmpty) 'Ph: ${s.phone}',
       if (s.taxStatus != null && s.taxStatus!.isNotEmpty) 'NTN: ${s.taxStatus}',
-      if (s.category != null) s.category!.label,
     ];
     return parts.join(' · ');
   }
@@ -133,7 +132,7 @@ class _SupplierLedgerScreenState extends ConsumerState<SupplierLedgerScreen> {
       fileName:
           'supplier_ledger_${s.name}_${DateTime.now().millisecondsSinceEpoch}',
       csv: csv,
-      subject: 'Material Supplier Ledger — ${s.name}',
+      subject: 'Supplier Ledger — ${s.name}',
     );
   }
 
@@ -143,7 +142,7 @@ class _SupplierLedgerScreenState extends ConsumerState<SupplierLedgerScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Material Supplier Ledger'),
+        title: const Text('Supplier Ledger'),
         actions: [
           LedgerExportActions(
             enabled: _rows.isNotEmpty,
@@ -263,10 +262,8 @@ class _SupplierLedgerScreenState extends ConsumerState<SupplierLedgerScreen> {
   }
 }
 
-/// Picker for the Material Supplier Ledger — only material-category
-/// suppliers (and uncategorised legacy ones) are listed. Labour suppliers
-/// are reached via the Labour Supplier Ledger picker instead so the two
-/// reports stay disjoint. The "View Closed" toggle in the AppBar swaps
+/// Picker for the Supplier Ledger — every supplier, including legacy
+/// labour-category ones (labour was removed). The "View Closed" toggle in the AppBar swaps
 /// the active list for archived suppliers so the user can pull historical
 /// ledgers without unarchiving.
 class SupplierLedgerPickerScreen extends ConsumerStatefulWidget {
@@ -289,8 +286,8 @@ class _SupplierLedgerPickerScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(_showArchived
-            ? 'Closed Material Suppliers'
-            : 'Material Supplier Ledger'),
+            ? 'Closed Suppliers'
+            : 'Supplier Ledger'),
         actions: [
           IconButton(
             tooltip: _showArchived
@@ -306,18 +303,14 @@ class _SupplierLedgerPickerScreenState
       body: AsyncView<List<Party>>(
         value: suppliers,
         data: (list) {
-          // `both` parties supply materials too, so they belong here.
-          final materialSuppliers = list
-              .where((s) =>
-                  s.category == null || s.category!.suppliesMaterial)
-              .toList();
+          final materialSuppliers = list;
           if (materialSuppliers.isEmpty) {
             return Center(
                 child: Padding(
               padding: const EdgeInsets.all(24),
               child: Text(_showArchived
-                  ? 'No closed material suppliers.'
-                  : 'No material suppliers yet. Add one from Manage → Suppliers.'),
+                  ? 'No closed suppliers.'
+                  : 'No suppliers yet. Add one from Manage → Suppliers.'),
             ));
           }
           return SearchableList<Party>(
@@ -337,7 +330,6 @@ class _SupplierLedgerPickerScreenState
                               decoration: TextDecoration.lineThrough)
                           : null),
                   subtitle: Text([
-                    if (s.category != null) s.category!.label,
                     if (_showArchived) 'ARCHIVED',
                   ].join(' · ')),
                   trailing: const Icon(Icons.chevron_right),

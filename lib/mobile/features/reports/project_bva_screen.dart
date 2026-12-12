@@ -57,7 +57,7 @@ class _ProjectBvaScreenState extends ConsumerState<ProjectBvaScreen> {
             for (final e in bva.materialByType.entries)
               ('Material · ${e.key}', e.value),
             if (bva.otherMaterial > 0) ('Material · Other', bva.otherMaterial),
-            ('Labour', bva.labour),
+            if (bva.labour > 0) ('Labour (legacy)', bva.labour),
           ];
 
           return ListView(
@@ -263,11 +263,12 @@ class _ProjectBvaScreenState extends ConsumerState<ProjectBvaScreen> {
                 ? '0'
                 : (bva.otherMaterial / spend * 100).toStringAsFixed(1),
           ],
-        [
-          'Labour',
-          bva.labour.toStringAsFixed(2),
-          spend == 0 ? '0' : (bva.labour / spend * 100).toStringAsFixed(1),
-        ],
+        if (bva.labour > 0)
+          [
+            'Labour (legacy)',
+            bva.labour.toStringAsFixed(2),
+            spend == 0 ? '0' : (bva.labour / spend * 100).toStringAsFixed(1),
+          ],
         ['', '', ''],
         ['Budget', budget.toStringAsFixed(2), ''],
         ['Total Spend', spend.toStringAsFixed(2), ''],
@@ -508,7 +509,7 @@ class _SpendBarChart extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Material + Labour spend, $periodLabel',
+          'Project spend, $periodLabel',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),

@@ -557,7 +557,7 @@ class _DailySpendCard extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              'Material + Labour costs only',
+              'Project costs only',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

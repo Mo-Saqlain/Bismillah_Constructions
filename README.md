@@ -2,7 +2,7 @@
 
 Offline-first, double-entry construction-project ledger built in Flutter
 for **Android**. Designed for a single operator running multiple sites:
-cash, banks, suppliers, materials, labour, project P&L — all in one
+cash, banks, suppliers, materials, project P&L — all in one
 place, with a local backup that survives app uninstall on most Android
 devices and optional cloud sync to Supabase for multi-device use.
 
@@ -22,29 +22,34 @@ actually uses day-to-day.
 
 Every project is treated the same — there is no contract-model choice
 and no "close project" step. Profit is simply **money received from the
-project minus material, labour and owner draws**. What a project still
+project minus material and owner draws**. What a project still
 owes you is a **receivable**; what you owe a supplier is a **payable**.
 A budget is optional and only drives the "Projects at Risk" warning.
 
 ### The transaction picker
 
 Every entry is a balanced double-entry pair. The New Transaction picker
-exposes six kinds:
+exposes five kinds:
 
 1. **Material Buy** — on supplier credit by default. Tick **Cash** to
    record a counter purchase paid from a wallet (no supplier credit).
-2. **Labour** — wages owed (on credit) by default. Tick **Cash** to
-   record a payment from a wallet; it smart-settles: if the worker
-   already has wages owed, the payment clears them first instead of
-   double-booking the cost.
-3. **Supplier Payment** — settle an outstanding payable.
-4. **Receive from Project** — money in from the customer.
-5. **Wallet Transfer** — move between your own cash / bank accounts.
-6. **Personal / Owner Draw** — non-construction outflow.
+2. **Supplier Payment** — settle an outstanding payable.
+3. **Receive from Project** — money in from the customer.
+4. **Wallet Transfer** — move between your own cash / bank accounts.
+5. **Personal / Owner Draw** — non-construction outflow.
 
 The wallet picker only appears once **Cash** is ticked. On desktop,
-Material Buy and Labour are multi-row sheets with the same Cash box on
-every row.
+Material Buy is a multi-row sheet with the same Cash box on every row.
+
+### No labour module
+
+Labour is agreed with a contractor as a lump sum (kept in the written
+agreement, not the app) and paid in weekly instalments. Each instalment
+is a cash **Material Buy** of a material type named after the
+contractor, so the **Trial Balance** shows the running total paid to
+each contractor per project. There's no limit check against the agreed
+sum. Labour entries from before the removal still count (as legacy
+Labour Costs) and remain editable.
 
 Material purchases take an **optional** quantity — when provided it
 powers the Material Price Trend report; when omitted the buy is tracked
@@ -52,17 +57,14 @@ by its memo alone. Supplier, material type and wallet can be
 **quick-added** with the "+" next to their picker, without leaving the
 form.
 
-A single supplier can be tagged **Labour**, **Materials**, or **Both** —
-a labour contractor who also supplies material on credit is one party,
-not two. Their material and labour credit accumulate on one running
-balance (payables are tracked per supplier, not per category), and a
-**Both** party shows up in every relevant picker and ledger.
+Suppliers are no longer split by category: every supplier appears in
+every picker and in the Supplier Ledger.
 
 ### WhatsApp confirmation on each transaction
 
 After a transaction is saved, the app offers to open **WhatsApp**
 pre-filled with a confirmation message to the transaction's
-**counterparty** — the supplier for material/labour/supplier payments,
+**counterparty** — the supplier for material buys and supplier payments,
 or the project's client for money received. You tap send in WhatsApp
 (there's no automated sending). Suppliers use their existing phone
 number; projects have a dedicated WhatsApp field. If the party has no
@@ -72,7 +74,7 @@ number on file the prompt is simply skipped.
 
 The Income Statement, dashboard, Monthly P&L Trend and Project
 Profitability all use one rule: revenue is the money received from
-projects; costs are material, labour and owner draws. There are no
+projects; costs are material (incl. legacy labour) and owner draws. There are no
 customer-deposit or loss-provision lines. Going over budget raises a
 warning, not an extra cost.
 
@@ -109,8 +111,8 @@ between visits:
 Grouped so the ledgers come first, then formal statements, aging,
 operations and project analysis.
 
-**Ledgers** (each with a trial-balance header): Material Supplier
-Ledger, Labour Supplier Ledger, Bank / Wallet Ledger, Project Ledger
+**Ledgers** (each with a trial-balance header): Supplier Ledger,
+Bank / Wallet Ledger, Project Ledger
 (with supplier and material breakdowns).
 
 **Financial Statements**: Income Statement (P&L, CSV + PDF), Balance
@@ -199,10 +201,10 @@ multi-device use.
 - Positive financial values in emerald, negative in rose — always via
   `BalanceColors.signed()`, never hard-coded.
 - **Pill navigation bar** at the bottom of Home.
-- **Type-ahead pickers**: every project / supplier / wallet / material /
-  labour-type selector in the New Transaction form and report filters
+- **Type-ahead pickers**: every project / supplier / wallet / material
+  selector in the New Transaction form and report filters
   filters as you type; the entity-management screens (Projects,
-  Suppliers, Banks, Material Types, Labour Types) and the ledger pickers
+  Suppliers, Banks, Material Types) and the ledger pickers
   each have a search box. Supplier search also matches phone number.
 - **Zoom-safe**: the OS font/display scale is clamped so a phone set to
   a large display size stays legible; the New Transaction / Manage /
@@ -213,9 +215,9 @@ multi-device use.
 
 Appearance · Backup & Export · Cloud Sync (status, last-sync, Sync
 diagnostics, Re-pull everything, Sync now, Tenant ID) · Audit (Activity
-Log, Recent Errors) · Catalogs (Material Types, Labour Types).
+Log, Recent Errors) · Catalogs (Material Types).
 
-### 161 automated tests
+### 164 automated tests
 
 All passing under `flutter test`, driving a real SQLite engine via
 `sqflite_common_ffi` (no mocks); production migrations run on every

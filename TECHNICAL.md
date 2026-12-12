@@ -191,7 +191,7 @@ stored in `app_settings`.
 | `counter_entities`  | external receivables/payables not tracked transactionally               |
 | `material_inventory`| per-purchase rows used for BvA + price-trend                            |
 | `material_types`    | user-defined material catalog (name, UoM, coverage rate, waste, lead-d) |
-| `labour_types`      | user-defined labour categories (name, description, default daily rate)  |
+| `labour_types`      | legacy labour categories (labour removed; kept for old rows and sync)   |
 | `notes`             | free-text operational notes attached to a project or supplier (v14)     |
 | `follow_ups`        | recovery / billing reminders with expected_date, priority, status (v14) |
 | `app_settings`      | opaque `{key, value}` — theme, last_backup_at, device_id, tenant_id, last_pull_at_* |
@@ -207,7 +207,7 @@ stored in `app_settings`.
 | Income    | `PROJECT_REV`        | Project Revenue       | Money received from client               |
 | Income    | `SERVICE_FEE`        | Service Fee Income    | Legacy fee income (old Labour-Rate model) |
 | Expense   | `MATERIAL_COSTS`     | Material Costs        | Raw material purchases                   |
-| Expense   | `LABOUR_COSTS`       | Labour Costs          | Worker wages (cash or accrued)           |
+| Expense   | `LABOUR_COSTS`       | Labour Costs          | Legacy wages (labour removed)            |
 | Expense   | `PERSONAL_DRAW`      | Personal / Daily Draw | Owner drawings not tied to a project     |
 | Equity    | `OWNERS_EQUITY`      | Owner's Equity        | Opening balances                         |
 
@@ -226,8 +226,8 @@ that source accounts are cash-like where required.
 | Method                    | Debit               | Credit              | Notes                                         |
 | ------------------------- | ------------------- | ------------------- | --------------------------------------------- |
 | `postMaterialBuy`         | Material Costs      | Supplier Payables   | project_id + supplier_id required             |
-| `postLabourPayment`       | *smart, see below*  | Cash / Bank         | project_id + supplier_id required             |
-| `postLabourCredit`        | Labour Costs        | Supplier Payables   | Wages incurred, not yet paid                  |
+| `postLabourPayment`       | *smart, see below*  | Cash / Bank         | Legacy: only used to edit old labour rows     |
+| `postLabourCredit`        | Labour Costs        | Supplier Payables   | Legacy: only used to edit old labour rows     |
 | `postSupplierPay`         | Supplier Payables   | Cash / Bank         | Settles an outstanding payable                |
 | `postReceiveFromProject`  | Cash / Bank         | Project Revenue     | Client payment in — project_id required       |
 | `postWalletTransfer`      | Dest wallet         | Src wallet          | Both must be cash-like; src ≠ dest            |
@@ -236,7 +236,17 @@ that source accounts are cash-like where required.
 | `postOpeningBalance`      | Bank / Wallet       | Owner's Equity      | Initial balance for a new account             |
 | `postReversal`            | mirror of original  | mirror              | Offsetting entry; original remains in ledger  |
 
-### 5.1 `postLabourPayment` smart settlement
+### 5.0 Labour contractors are materials
+
+Labour was removed on request. A contractor is paid weekly against a lump
+sum agreed outside the app, so each payment is a `postMaterialCounter`
+(Dr Material Costs / Cr wallet) with a `material_inventory` row whose
+`material_type` is the contractor's name and `quantity` is null. The
+Material Trial Balance (`materialTrialBalance`, grouped by material) then
+gives the total paid per contractor per project. Supplier `category` no
+longer filters any picker or ledger.
+
+### 5.1 `postLabourPayment` smart settlement (legacy)
 
 If the worker has an outstanding wage credit (booked earlier via
 `postLabourCredit`), the payment **settles the existing payable first**
@@ -320,9 +330,7 @@ diluted "1700-day runway" artefact.
 - **Project Profitability** — one row per project: received, spent,
   net = received − spent.
   Net profit chart with bold zero line.
-- **Wage Register** — labour debits grouped by supplier (worker), with
-  payment count and last-paid date.
-- **Supplier-wise Spending** — total material + labour by supplier,
+- **Supplier-wise Spending** — total material (+ legacy labour) by supplier,
   filterable by period (all-time / 90 days / 30 days).
 - **Supplier / Bank / Project Ledger** — running balance for one party,
   project-filterable, date-filterable. Trial-balance header (opening /
@@ -355,7 +363,7 @@ with auto-picked "nice" intervals (1/2/5/10 × 10ⁿ).
 ### 6.7 Exports
 
 - **PDF** — `core/export/pdf_generator.dart` (Income Statement, Balance
-  Sheet, Supplier Ledger, Wage Register).
+  Sheet, Supplier Ledger).
 - **CSV** — `core/export/csv_export.dart` (RFC-4180 quoted; temp file →
   `share_plus`). Available on every statement screen and the Monthly P&L
   Trend.

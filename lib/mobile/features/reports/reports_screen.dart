@@ -19,7 +19,6 @@ import 'package:bismillah_constructions/mobile/features/reports/project_profitab
 import 'package:bismillah_constructions/mobile/features/reports/supplier_ledger_picker_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/supplier_spending_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/trial_balance_screen.dart';
-import 'package:bismillah_constructions/mobile/features/reports/wage_ledger_screen.dart';
 
 /// Reports landing page. Tiles are grouped into sections so the list stays
 /// scannable as more reports get added:
@@ -65,20 +64,11 @@ class ReportsScreen extends ConsumerWidget {
           _ReportTile(
             icon: Icons.receipt_long,
             color: Colors.teal,
-            title: 'Material Supplier Ledger',
+            title: 'Supplier Ledger',
             onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
                     builder: (_) => const SupplierLedgerPickerScreen())),
-          ),
-          _ReportTile(
-            icon: Icons.engineering,
-            color: Colors.purple,
-            title: 'Labour Supplier Ledger',
-            onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => const WageLedgerPickerScreen())),
           ),
           _ReportTile(
             icon: Icons.account_balance_wallet,

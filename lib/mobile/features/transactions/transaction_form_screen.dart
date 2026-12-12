@@ -576,9 +576,8 @@ class _TransactionFormScreenState
     return lines.join('\n');
   }
 
-  Future<void> _quickAddSupplier(bool labour) async {
-    final p = await quickAddSupplier(context, ref,
-        labour ? SupplierCategory.labor : SupplierCategory.material);
+  Future<void> _quickAddSupplier() async {
+    final p = await quickAddSupplier(context, ref);
     if (p != null && mounted) setState(() => _supplierId = p.id);
   }
 
@@ -809,27 +808,12 @@ class _TransactionFormScreenState
                 AsyncView<List<Party>>(
                   value: suppliers,
                   data: (list) {
-                    // A `null`/uncategorized party matches either side (legacy);
-                    // a `both` party (v20) is a labour provider who also
-                    // supplies materials on credit, so it shows up in both the
-                    // labour and the material/supplier-pay pickers.
-                    final isLabourPick = _k == TxnKind.labourPayment ||
-                        _k == TxnKind.labourCredit;
-                    final filtered = switch (_k) {
-                      TxnKind.labourPayment ||
-                      TxnKind.labourCredit =>
-                        list
-                            .where((s) =>
-                                s.category == null ||
-                                s.category!.suppliesLabour)
-                            .toList(),
-                      TxnKind.supplierPay || TxnKind.materialBuy => list
-                          .where((s) =>
-                              s.category == null ||
-                              s.category!.suppliesMaterial)
-                          .toList(),
-                      _ => list,
-                    };
+                    // Every supplier, whatever its legacy category: labour
+                    // was removed, so the category no longer splits pickers.
+                    // Labour kinds are only reachable when editing an old
+                    // labour entry.
+                    final isLabourPick = _isLabourTxn;
+                    final filtered = list;
                     if (_supplierId != null &&
                         !filtered.any((s) => s.id == _supplierId)) {
                       _supplierId = null;
@@ -838,7 +822,7 @@ class _TransactionFormScreenState
                       tooltip: isLabourPick
                           ? 'New labour provider'
                           : 'New supplier',
-                      onAdd: () => _quickAddSupplier(isLabourPick),
+                      onAdd: _quickAddSupplier,
                       child: SearchableDropdown<String>(
                         value: _supplierId,
                         items: filtered.map((s) => s.id).toList(),
@@ -849,7 +833,7 @@ class _TransactionFormScreenState
                             '',
                         labelText: isLabourPick
                             ? 'Labour Provider *'
-                            : 'Material Supplier *',
+                            : 'Supplier *',
                         hintText: filtered.isEmpty
                             ? 'None yet — add with +'
                             : 'Search by name or phone…',
@@ -1094,7 +1078,6 @@ class _MaterialTypePicker extends ConsumerWidget {
       data: (types) {
         if (types.isEmpty) {
           return _EmptyTypes(
-            isLabour: false,
             onAdd: () async {
               final name = await quickAddMaterialType(context, ref);
               if (name != null) onChanged(name);
@@ -1138,8 +1121,8 @@ class _MaterialTypePicker extends ConsumerWidget {
   }
 }
 
-/// Dropdown of every labour category from `labour_types`, with a
-/// detail card showing skill description and default daily rate.
+/// Dropdown of labour types, only for editing a legacy labour entry (labour
+/// was removed, so no new types can be added).
 class _LabourTypePicker extends ConsumerWidget {
   const _LabourTypePicker({
     required this.current,
@@ -1151,22 +1134,13 @@ class _LabourTypePicker extends ConsumerWidget {
   final AsyncValue<List<LabourTypeDef>> labourTypes;
   final void Function(String? name, LabourTypeDef? type) onChanged;
 
-  Future<void> _add(BuildContext context, WidgetRef ref) async {
-    final name = await quickAddLabourType(context, ref);
-    if (name == null) return;
-    final types = await ref.read(labourTypesProvider.future);
-    onChanged(name, types.firstWhereOrNull((t) => t.name == name));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return labourTypes.when(
       loading: () => const LinearProgressIndicator(),
       error: (e, _) => Text('Could not load labour types: $e'),
       data: (types) {
-        if (types.isEmpty) {
-          return _EmptyTypes(isLabour: true, onAdd: () => _add(context, ref));
-        }
+        if (types.isEmpty) return const SizedBox.shrink();
         final selType =
             types.firstWhereOrNull((t) => t.name == current);
         return Column(
@@ -1186,12 +1160,6 @@ class _LabourTypePicker extends ConsumerWidget {
                       onChanged(v, t);
                     },
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  tooltip: 'New labour type',
-                  icon: const Icon(Icons.add),
-                  onPressed: () => _add(context, ref),
                 ),
               ],
             ),
@@ -1237,20 +1205,18 @@ class _LabourTypePicker extends ConsumerWidget {
 }
 
 class _EmptyTypes extends StatelessWidget {
-  const _EmptyTypes({required this.isLabour, required this.onAdd});
-  final bool isLabour;
+  const _EmptyTypes({required this.onAdd});
   final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final typeLabel = isLabour ? 'labour' : 'material';
     // Column layout keeps the message full-width so it never wraps
     // character by character.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'No $typeLabel types yet.',
+          'No material types yet.',
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
         const SizedBox(height: 8),
@@ -1258,7 +1224,7 @@ class _EmptyTypes extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: FilledButton.icon(
             icon: const Icon(Icons.add),
-            label: Text('Add $typeLabel type'),
+            label: const Text('Add material type'),
             onPressed: onAdd,
           ),
         ),

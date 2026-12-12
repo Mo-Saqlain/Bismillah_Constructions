@@ -43,7 +43,7 @@ Two shipped platforms now: **Android** (phone) and **Windows** (desktop).
   `desktop_theme.dart` (boxy Win-10 look), `tabs/` (one per rail
   destination, each a `TabScreenHost` whose sub-tabs wrap into an aligned
   grid and embed shared/mobile screens), `screens/` (desktop-only screens:
-  the multi-row Material / Labour expense sheets), `widgets/`. Entrypoint
+  the multi-row Material expense sheet), `widgets/`. Entrypoint
   `lib/main_desktop.dart` — **local-only: no Supabase, no cloud sync**
   (`SyncService` is inert because `SUPABASE_URL`/`ANON_KEY` aren't defined in
   the desktop build; `syncNow()` returns immediately).
@@ -83,10 +83,10 @@ Setup `installer/bismillah.iss`).
    `<= to` would exclude everything after midnight on the `to` day.
    If you add a new windowed query, copy the pattern (see
    `accountBalance`).
-5. **`postLabourPayment` smart settle.** Pays the outstanding wage
-   credit first before booking a new direct labour cost. Don't
-   "simplify" this — without it, paying a worker after recording
-   credit double-counts the cost.
+5. **`postLabourPayment` smart settle (legacy).** Pays the outstanding
+   wage credit first before booking a new direct labour cost. No UI
+   creates labour entries any more, but editing a legacy labour entry
+   still goes through it — don't "simplify" it.
 6. **`change_log` records creation too, not just edits/deletes.**
    `_post` logs a `ChangeAction.create` for every transaction;
    `createProject/createSupplier/createBank` log one for the entity.
@@ -121,45 +121,47 @@ Setup `installer/bismillah.iss`).
   queue as "owed". That's why dropping the Customer entity was viable.
 - **Monthly P&L Trend uses cumulative deltas** of `incomeFigures(to:)`
   snapshots, so it always reconciles with the lifetime Income Statement.
-- **Supplier `category` is a UI filter only — never a ledger input.**
-  `SupplierCategory.{labor,material,both}` (plus legacy `null`) decides
-  which transaction pickers and ledgers a supplier appears in; it has
-  **zero** effect on posting. Payables are scoped by `supplier_id`, so a
-  provider who does both labour and materials keeps **one** running
-  balance regardless of category. `both` is the answer to "a labour
-  contractor who also supplies material on credit" — no new entity, no
-  schema change (`suppliers.category` is free TEXT locally and on
-  Supabase). The pickers include a party when its category matches OR is
-  `null`; use `SupplierCategory.suppliesLabour` / `.suppliesMaterial`
-  (which both accept `both`) rather than `== labor` / `== material` when
-  filtering, or a `both` supplier silently drops out of one side.
-- **Desktop expense sheets post row by row, not atomically.** The Material
-  and Labour sheets (`desktop/screens/expense_sheet_screen.dart`, logic in
-  `shared/data/services/expense_sheet_service.dart`) replace the single
-  Material Buy / Labour Payment / Labour on Credit forms on desktop. Each
-  row goes through the canonical `post*` method (so invariants 1, 3 and 5
-  hold), but `_post` opens its own SQL transaction and sqflite can't nest
+- **Labour was removed on request; contractors are materials.** Labour
+  is a lump sum agreed outside the app and paid weekly, so each payment
+  is a cash Material Buy (counter purchase) of a material type named after
+  the contractor; the Material Trial Balance then shows the total paid per
+  contractor per project. No labour picker entry, no desktop Labour sheet,
+  no Labour Types screen, no Labour Supplier Ledger. `TxnKind.labourPayment`
+  / `labourCredit`, `Accounts.labourCosts`, `postLabour*`, the
+  `labour_types` table and `incomeFigures().labCosts` all stay so legacy
+  rows still count, render ("Labour Costs (legacy)", hidden when zero) and
+  edit from History. Legacy labour payables are paid with a normal
+  Supplier Payment (same `supplierPayables` account).
+- **Supplier `category` is dead in the UI — never a ledger input.** With
+  labour gone, every picker and the Supplier Ledger list every supplier,
+  and the category selector was removed from the supplier sheet (an
+  existing value is preserved on edit). The column still exists locally
+  and on Supabase; `SupplierCategory` stays for decoding.
+- **The desktop Material sheet posts row by row, not atomically.** It
+  (`desktop/screens/expense_sheet_screen.dart`, logic in
+  `shared/data/services/expense_sheet_service.dart`) replaces the single
+  Material Buy form on desktop. Each row goes through the canonical
+  `post*` method (so invariants 1 and 3 hold), but `_post` opens its own SQL transaction and sqflite can't nest
   them, so a sheet can't be one transaction. Instead every row is validated
   before anything posts, and on a mid-sheet failure the saved rows are
   removed from the grid so a retry can't double-post. Rows get timestamps
   1 ms apart (clamped to the chosen day) so ledger order = sheet order,
-  which FIFO aging and the labour smart-settle depend on. Memo text comes
+  which FIFO aging depends on. Memo text comes
   from `shared/core/txn_memo.dart`, shared with the single form. Editing a
   saved entry from History still opens the single form. Rows default to
   **on credit**; the wallet picker only appears once the row's Cash box is
-  ticked. Supplier, material / labour type and wallet can be quick-added
-  from the row ("+").
-- **Mobile Labour is one form.** The picker offers a single "Labour"
-  entry (`TxnKind.labourCredit`); the form's Cash box flips the effective
-  kind to `labourPayment` (`_k` is derived from `_labourPaid`). Material
-  Buy uses the same Cash box for counter purchases. The box is locked
-  when editing a labour entry. Quick-add dialogs live in
-  `mobile/features/common/quick_add.dart`, shared with the desktop
-  sheets.
+  ticked. Supplier, material type and wallet can be quick-added from the
+  row ("+").
+- **Material Buy's Cash box picks credit vs counter.** Unticked = on
+  credit from the supplier; ticked = counter purchase from a wallet (no
+  supplier). The form still handles legacy labour kinds for editing: its
+  Cash box (locked when editing) maps `_k` to `labourPayment` /
+  `labourCredit`. Quick-add dialogs live in
+  `mobile/features/common/quick_add.dart`, shared with the desktop sheet.
 - **WhatsApp-on-transaction is a deep link, not an API.** After a
   transaction saves, `_maybePromptWhatsApp` offers to open WhatsApp
   (`wa.me/<number>?text=…` via `url_launcher`) pre-filled to the
-  **counterparty** — the supplier (its `phone`) for material/labour/
+  **counterparty** — the supplier (its `phone`) for material /
   supplier-pay, or the project (its `whatsapp`) for a receipt. No
   counterparty (transfer, personal draw, counter purchase) → no
   prompt. No number on file → silently skipped (the number is
@@ -277,7 +279,7 @@ Setup `installer/bismillah.iss`).
   derived dashboard number.
 - **Cash Runway** — `lib/shared/providers/cash_runway.dart`.
 - **Entities + operational memory** — `entity_repository.dart` owns
-  suppliers, banks, projects (incl. `whatsapp`), material/labour type defs, counter entities,
+  suppliers, banks, projects (incl. `whatsapp`), material (and legacy labour) type defs, counter entities,
   notes, follow-ups, the `change_log` writer (`logChange`), and the
   cloud-sync cursors (incl. `resetPullCursors` / `resetPushCursors`).
 - **Searchable pickers** — `lib/mobile/features/common/searchable_dropdown.dart`
@@ -330,7 +332,7 @@ Setup `installer/bismillah.iss`).
 
 ## Test-running notes
 
-- `flutter test` runs everything (currently 167 tests).
+- `flutter test` runs everything (currently 164 tests).
 - Tests use `sqflite_common_ffi` with an in-memory or temp-file DB.
   Schema is applied via `LocalDb.applySchemaForTests` so production
   migrations are exercised on every run.

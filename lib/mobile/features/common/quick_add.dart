@@ -6,9 +6,9 @@ import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 
-/// Create a supplier / material type / labour type / wallet without leaving
+/// Create a supplier / material type / wallet without leaving
 /// the transaction being entered. Used by the mobile transaction form and
-/// the desktop expense sheets.
+/// the desktop expense sheet.
 ///
 /// Each helper prompts for a name (plus one optional field), creates the
 /// entity, bumps the ledger and waits for the entity lists to reload before
@@ -80,7 +80,6 @@ Future<T?> _create<T>(
       ref.read(suppliersProvider.future),
       ref.read(cashLikeAccountsProvider.future),
       ref.read(materialTypesProvider.future),
-      ref.read(labourTypesProvider.future),
     ]);
     return created;
   } catch (e) {
@@ -90,12 +89,10 @@ Future<T?> _create<T>(
   }
 }
 
-Future<Party?> quickAddSupplier(
-    BuildContext context, WidgetRef ref, SupplierCategory category) async {
-  final labour = category == SupplierCategory.labor;
+Future<Party?> quickAddSupplier(BuildContext context, WidgetRef ref) async {
   final res = await _promptNew(
     context,
-    labour ? 'New labour provider' : 'New supplier',
+    'New supplier',
     'Name *',
     extraLabel: 'Phone / WhatsApp (optional)',
     extraKeyboard: TextInputType.phone,
@@ -104,7 +101,7 @@ Future<Party?> quickAddSupplier(
   final entities = await ref.read(entityRepoProvider.future);
   if (!context.mounted) return null;
   return _create(context, ref,
-      () => entities.createSupplier(name: res.$1, phone: res.$2, category: category));
+      () => entities.createSupplier(name: res.$1, phone: res.$2));
 }
 
 /// Returns the new material type's name.
@@ -119,17 +116,6 @@ Future<String?> quickAddMaterialType(BuildContext context, WidgetRef ref) async 
       ref,
       () => entities.addMaterialType(res.$1,
           uom: res.$2.isEmpty ? null : res.$2));
-  return t?.name;
-}
-
-/// Returns the new labour type's name.
-Future<String?> quickAddLabourType(BuildContext context, WidgetRef ref) async {
-  final res =
-      await _promptNew(context, 'New labour type', 'Labour type name *');
-  if (res == null || !context.mounted) return null;
-  final entities = await ref.read(entityRepoProvider.future);
-  if (!context.mounted) return null;
-  final t = await _create(context, ref, () => entities.addLabourType(res.$1));
   return t?.name;
 }
 

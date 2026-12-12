@@ -7,7 +7,6 @@ import 'package:bismillah_constructions/desktop/screens/expense_sheet_screen.dar
 import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/txn_memo.dart';
 import 'package:bismillah_constructions/shared/data/db/local_db.dart';
-import 'package:bismillah_constructions/shared/data/models/labour_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/material_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
@@ -155,6 +154,32 @@ void main() {
       expect(cementDr.createdAt.toLocal().day, 9);
     });
 
+    test('a labour contractor paid as a material shows in the trial balance',
+        () async {
+      // Labour was removed: weekly cash payments to a contractor are counter
+      // purchases of a material type named after them, with no quantity.
+      final cash = Accounts.cash;
+      for (final week in [1, 2, 3]) {
+        final res = await svc.postMaterialSheet(
+          projectId: projectId,
+          date: DateTime(2026, 11, week * 7),
+          lines: [
+            MaterialSheetLine(
+                materialType: 'Rafiq Thekedar',
+                amount: 50000,
+                counter: true,
+                paidFrom: cash),
+          ],
+        );
+        expect(res.ok, isTrue);
+      }
+      final rows = await ledger.materialTrialBalance(projectId: projectId);
+      final rafiq = rows.singleWhere((r) => r.label == 'Rafiq Thekedar');
+      expect(rafiq.amount, 150000);
+      expect(rafiq.quantity, 0);
+      expect(await ledger.accountBalance(Accounts.labourCosts.id), 0);
+    });
+
     test('an invalid row stops the sheet before anything is posted', () async {
       final ali = await entities.createSupplier(name: 'Ali Traders');
       final res = await svc.postMaterialSheet(
@@ -172,60 +197,6 @@ void main() {
       expect(res.saved, 0);
       expect(res.failedIndex, 1);
       expect(await ledger.allEntries(), isEmpty);
-    });
-
-    test('labour sheet: paid row settles the same sheet\'s credit first',
-        () async {
-      final rafiq = await entities.createSupplier(
-          name: 'Rafiq', category: SupplierCategory.labor);
-      final res = await svc.postLabourSheet(
-        projectId: projectId,
-        date: DateTime(2026, 12, 9, 17),
-        lines: [
-          LabourSheetLine(
-              supplierId: rafiq.id,
-              amount: 16000,
-              labourType: 'Mason',
-              workers: 4),
-          LabourSheetLine(
-              supplierId: rafiq.id,
-              amount: 10000,
-              paid: true,
-              paidFrom: Accounts.cash),
-        ],
-      );
-
-      expect(res.ok, isTrue);
-      // Wages owed 16,000, 10,000 of it paid: 6,000 still owed, and the
-      // labour cost is 16,000, not 26,000 (no double count).
-      expect(await ledger.supplierPayableBalance(rafiq.id), 6000);
-      expect(
-          await ledger.accountBalance(Accounts.labourCosts.id,
-              projectId: projectId),
-          16000);
-      expect(await ledger.accountBalance(Accounts.cash.id), -10000);
-    });
-
-    test('labour sheet: paid row with nothing owed books labour cost',
-        () async {
-      final rafiq = await entities.createSupplier(name: 'Rafiq');
-      final res = await svc.postLabourSheet(
-        projectId: projectId,
-        date: DateTime.now(),
-        lines: [
-          LabourSheetLine(
-              supplierId: rafiq.id,
-              amount: 3000,
-              paid: true,
-              paidFrom: Accounts.cash),
-        ],
-      );
-      expect(res.ok, isTrue);
-      expect(await ledger.supplierPayableBalance(rafiq.id), 0);
-      expect(
-          await ledger.accountBalance(Accounts.labourCosts.id,
-              projectId: projectId),
-          3000);
     });
   });
 
@@ -249,7 +220,7 @@ void main() {
         createdAt: now,
         uom: 'bag');
 
-    Future<void> pumpSheet(WidgetTester tester, ExpenseSheetKind kind) async {
+    Future<void> pumpSheet(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -263,16 +234,14 @@ void main() {
           cashLikeAccountsProvider
               .overrideWith((ref) async => Accounts.systemCashLike),
           materialTypesProvider.overrideWith((ref) async => [cement]),
-          labourTypesProvider
-              .overrideWith((ref) async => const <LabourTypeDef>[]),
         ],
-        child: MaterialApp(home: ExpenseSheetScreen(kind: kind)),
+        child: MaterialApp(home: ExpenseSheetScreen()),
       ));
       await tester.pumpAndSettle();
     }
 
     testWidgets('material sheet shows the grid columns', (tester) async {
-      await pumpSheet(tester, ExpenseSheetKind.material);
+      await pumpSheet(tester);
       for (final h in [
         'Supplier',
         'Material',
@@ -286,16 +255,9 @@ void main() {
       expect(find.byType(Checkbox), findsOneWidget);
     });
 
-    testWidgets('labour sheet relabels its columns', (tester) async {
-      await pumpSheet(tester, ExpenseSheetKind.labour);
-      for (final h in ['Labour Provider', 'Labour Type', 'Workers', 'Payment']) {
-        expect(find.text(h), findsOneWidget, reason: h);
-      }
-    });
-
     testWidgets('rows are only added with Add row, never implicitly',
         (tester) async {
-      await pumpSheet(tester, ExpenseSheetKind.material);
+      await pumpSheet(tester);
       expect(find.byType(Checkbox), findsOneWidget);
 
       await tester.enterText(find.widgetWithText(TextFormField, '0'), '2500');
@@ -314,7 +276,7 @@ void main() {
 
     testWidgets('rows start on credit; ticking Cash shows the wallet picker',
         (tester) async {
-      await pumpSheet(tester, ExpenseSheetKind.material);
+      await pumpSheet(tester);
       expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value,
           isFalse);
       expect(find.byType(DropdownMenu<Account>), findsNothing,
@@ -385,7 +347,7 @@ void main() {
               .overrideWith((ref) async => SyncService(ledger, entities)),
         ],
         child: const MaterialApp(
-            home: ExpenseSheetScreen(kind: ExpenseSheetKind.material)),
+            home: ExpenseSheetScreen()),
       ));
       await settle();
 
@@ -446,7 +408,7 @@ void main() {
 
     testWidgets('saving with a started-but-incomplete row is blocked',
         (tester) async {
-      await pumpSheet(tester, ExpenseSheetKind.material);
+      await pumpSheet(tester);
       await tester.enterText(find.widgetWithText(TextFormField, '0'), '2500');
       await tester.pump();
       await tester.tap(find.text('Save all (1)'));

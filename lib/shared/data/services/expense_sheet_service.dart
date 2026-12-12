@@ -30,31 +30,6 @@ class MaterialSheetLine {
   final String? memo;
 }
 
-/// One row of the labour sheet.
-///
-/// [paid] = paid now from [paidFrom] via `postLabourPayment`, which settles
-/// wages already owed to the worker before booking new labour cost.
-/// Otherwise it is labour on credit (Dr Labour Costs / Cr Supplier Payables).
-class LabourSheetLine {
-  const LabourSheetLine({
-    required this.supplierId,
-    required this.amount,
-    this.labourType,
-    this.workers,
-    this.paid = false,
-    this.paidFrom,
-    this.memo,
-  });
-
-  final String supplierId;
-  final double amount;
-  final String? labourType;
-  final int? workers;
-  final bool paid;
-  final Account? paidFrom;
-  final String? memo;
-}
-
 /// Outcome of posting a sheet. Lines are posted in order and posting stops
 /// at the first failure, so lines `[0, saved)` are in the ledger and lines
 /// from [failedIndex] on are not. An invalid line is caught before anything
@@ -69,7 +44,7 @@ class SheetPostResult {
   bool get ok => failedIndex == null;
 }
 
-/// Posts a multi-row expense sheet through the canonical ledger methods, so
+/// Posts a multi-row Material Buy sheet through the canonical ledger methods, so
 /// every row is exactly what the single-entry form would have recorded.
 ///
 /// Not one SQL transaction: each `_post` opens its own, and sqflite can't
@@ -95,18 +70,8 @@ class ExpenseSheetService {
     return null;
   }
 
-  static String? validateLabour(LabourSheetLine l) {
-    if (l.supplierId.isEmpty) return 'Pick a labour provider';
-    if (!(l.amount > 0)) return 'Amount must be more than 0';
-    if (l.workers != null && l.workers! <= 0) {
-      return 'Workers must be more than 0';
-    }
-    if (l.paid && l.paidFrom == null) return 'Pick the wallet it was paid from';
-    return null;
-  }
-
   /// One timestamp per line, 1 ms apart, so the ledger keeps the sheet's row
-  /// order (FIFO aging and labour smart-settle walk entries by time). Shifted
+  /// order (FIFO aging walks entries by time). Shifted
   /// back when needed so every line stays on the chosen calendar day — the
   /// date filters bucket by day.
   static List<DateTime> lineTimes(DateTime base, int count) {
@@ -175,52 +140,6 @@ class ExpenseSheetService {
           unit: l.uom.isNotEmpty ? MaterialUnitX.fromDb(l.uom) : null,
           createdAt: times[i],
         );
-        ids.add(txnId);
-      } catch (e) {
-        return SheetPostResult(ids, failedIndex: i, error: e);
-      }
-    }
-    return SheetPostResult(ids);
-  }
-
-  Future<SheetPostResult> postLabourSheet({
-    required String projectId,
-    required DateTime date,
-    required List<LabourSheetLine> lines,
-  }) async {
-    for (var i = 0; i < lines.length; i++) {
-      final err = validateLabour(lines[i]);
-      if (err != null) {
-        return SheetPostResult(const [],
-            failedIndex: i, error: ArgumentError(err));
-      }
-    }
-    final times = lineTimes(date, lines.length);
-    final ids = <String>[];
-    for (var i = 0; i < lines.length; i++) {
-      final l = lines[i];
-      try {
-        final memo = buildLabourMemo(
-          labourType: l.labourType,
-          workers: l.workers,
-          description: l.memo,
-        );
-        final txnId = l.paid
-            ? await _ledger.postLabourPayment(
-                amount: l.amount,
-                projectId: projectId,
-                supplierId: l.supplierId,
-                paidFrom: l.paidFrom!,
-                description: memo,
-                createdAt: times[i],
-              )
-            : await _ledger.postLabourCredit(
-                amount: l.amount,
-                projectId: projectId,
-                supplierId: l.supplierId,
-                description: memo,
-                createdAt: times[i],
-              );
         ids.add(txnId);
       } catch (e) {
         return SheetPostResult(ids, failedIndex: i, error: e);

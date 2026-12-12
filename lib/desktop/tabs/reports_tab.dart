@@ -18,7 +18,6 @@ import 'package:bismillah_constructions/mobile/features/reports/project_profitab
 import 'package:bismillah_constructions/mobile/features/reports/supplier_ledger_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/supplier_spending_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/trial_balance_screen.dart';
-import 'package:bismillah_constructions/mobile/features/reports/wage_ledger_screen.dart';
 import 'package:bismillah_constructions/desktop/widgets/tab_screen_host.dart';
 
 /// "Reports" rail destination — mirrors the mobile Reports tab, with each
@@ -53,10 +52,8 @@ class ReportsTab extends ConsumerWidget {
         SubScreen(Icons.menu_book_outlined, 'Ledgers', (_) => group([
               SubScreen(Icons.foundation_outlined, 'Project Ledger',
                   (_) => const ProjectLedgerPickerScreen()),
-              SubScreen(Icons.local_shipping_outlined, 'Material Supplier Ledger',
+              SubScreen(Icons.local_shipping_outlined, 'Supplier Ledger',
                   (_) => const SupplierLedgerPickerScreen()),
-              SubScreen(Icons.engineering_outlined, 'Labour Supplier Ledger',
-                  (_) => const WageLedgerPickerScreen()),
               SubScreen(Icons.account_balance_outlined, 'Bank / Wallet Ledger',
                   (_) => const BankLedgerPickerScreen()),
             ])),

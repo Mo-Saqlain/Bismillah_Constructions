@@ -10,8 +10,8 @@ app, written for the owner/operator. For engineering details, see
 
 Bismillah is an offline accounting and project-management app for a
 construction business that runs multiple sites. It records every rupee
-that moves — money received from clients, material purchases, labour
-payments, supplier settlements, owner draws — and turns those entries
+that moves — money received from clients, material purchases (including
+payments to labour contractors), supplier settlements, owner draws — and turns those entries
 into reports you can use to know:
 
 - How much cash you actually have right now.
@@ -32,8 +32,8 @@ Every project is treated the same — there's no contract model to pick
 and no "close project" step. You know which jobs are labour-only and
 which include material; the app just tracks the money:
 
-- **Profit** = money received from the project − material − labour
-  (− owner draws, across the business).
+- **Profit** = money received from the project − material (which
+  includes labour contractors) (− owner draws, across the business).
 - **Receivable** = a project has cost more than it has paid you so far.
 - **Payable** = you owe a supplier or worker.
 - **Budget** is optional. If you set one, the app warns you when a
@@ -54,9 +54,8 @@ showing zero. Start by:
 3. **Manage tab → Wallets & Banks → New Bank** — add HBL, Meezan,
    Easypaisa, Cash safes etc. (Cash and Supervisor Float are pre-built.)
 4. **Manage tab → Material Types** — define the categories you'll buy
-   under (Cement, Brick, Sand, custom).
-5. **Manage tab → Labour Types** — define the worker categories (Mason,
-   Electrician, Plumber, etc.).
+   under (Cement, Brick, Sand, custom), plus one per labour contractor
+   you pay (see 5.2).
 
 Once these are set up you can start posting transactions.
 
@@ -86,7 +85,7 @@ to icon-only.
 1. **Home** — the dashboard. Treasury, follow-ups, daily spend, loss
    warnings, recent activity.
 2. **Manage** — entities: Projects, Suppliers, Wallets & Banks,
-   Material Types, Labour Types.
+   Material Types.
 3. **Reports** — every financial statement and chart.
 4. **Settings** — appearance, backup, cloud sync, audit log, types
    catalogs, recent errors.
@@ -133,37 +132,39 @@ You took delivery of material.
 - Missing a supplier, material or wallet? Tap **+** next to it to add
   one without leaving the form.
 
-### 5.2 Labour
+### 5.2 Paying a labour contractor
 
-Wages for workers on a project. One form covers both cases:
+There is no separate labour section. Labour is agreed as a lump sum
+with the contractor (written in your agreement, not in the app) and
+paid in weekly instalments, so each payment is recorded as a material:
 
-- **Cash box unticked (default)** — wages owed, not yet paid: Labour
-  Costs go up and the worker's balance goes up. Common when you record
-  a day's wages in the evening but pay weekly.
-- **Cash box ticked** — you paid the worker from a wallet. What it
-  books depends on what the worker is already owed:
-  - Nothing owed → a fresh Labour Cost.
-  - Owed `X`, you pay ≤ `X` → settles the existing wages, **no new
-    cost line** (the cost was booked when you recorded the credit).
-  - Owed `X`, you pay > `X` → settles the `X` and books the excess as
-    a fresh Labour Cost.
-- **Required**: project, worker (labour provider), amount; plus the
-  wallet when Cash is ticked. Labour type and number of workers are
-  optional.
-- When editing a saved labour entry the Cash box is locked — delete
-  and re-enter it to switch between paid and on credit.
+1. Add the contractor's name once as a **Material Type** (e.g.
+   "Rafiq Thekedar"; leave the unit empty).
+2. Each time you pay them: **Material Buy** → project, material = the
+   contractor's name, amount, tick **Cash** and pick the wallet.
+   Quantity is not needed.
+3. The **Trial Balance** (Reports) lists the contractor under the
+   project with the total paid so far, next to every other material.
 
-### 5.3 Desktop: Material and Labour sheets
+There is no limit check against the agreed sum: compare the Trial
+Balance total with the agreement yourself.
 
-On Windows, Material Buy and Labour are spreadsheets: pick the project
-and date once, then enter one row per purchase or wage line (tap
-**+ Add row** for the next one) and press **Save all**. Each row has the same Cash box (unticked = on credit),
-and **+** buttons to add a supplier, material / labour type or wallet.
+Labour entries recorded before labour was removed still count in the
+reports (as "Labour Costs (legacy)") and can still be edited or
+deleted from History. Any amount still owed on them is paid off with
+a normal **Supplier Payment**.
 
-### 5.4 Supplier / Worker Payment
+### 5.3 Desktop: Material sheet
 
-A direct payment to settle an outstanding payable (material or
-labour).
+On Windows, Material Buy is a spreadsheet: pick the project and date
+once, then enter one row per purchase or contractor payment (tap
+**+ Add row** for the next one) and press **Save all**. Each row has
+the same Cash box (unticked = on credit), and **+** buttons to add a
+supplier, material or wallet.
+
+### 5.4 Supplier Payment
+
+A direct payment to settle an outstanding payable.
 
 - **Effect**: the supplier's balance goes down; cash/bank goes down.
 - **Required**: supplier, paid-from account, amount.
@@ -320,7 +321,7 @@ not diluted to near-zero by 29 idle days.
 
 ### 7.6 7-Day Spending
 
-A bar chart showing material + labour costs for the last 7 days. The
+A bar chart showing project costs for the last 7 days. The
 peak day is highlighted in the tertiary accent color.
 
 ### 7.7 Overdue Follow-Ups (only when applicable)
@@ -342,8 +343,9 @@ The Reports tab groups all financial statements into four sections.
 
 ### 8.1 Financial Statements
 
-- **Income Statement (P&L)** — Received from projects, material and
-  labour costs (with breakdowns), owner draws, net profit, and an
+- **Income Statement (P&L)** — Received from projects, material
+  costs (with a breakdown by material, so each contractor shows by
+  name), legacy labour costs if any, owner draws, net profit, and an
   at-risk banner for projects near or over budget. CSV + PDF export.
 - **Balance Sheet** — **Net Worth model**: Assets − Liabilities. No
   equity plug. Assets include cash, banks, counter receivables,
@@ -360,10 +362,8 @@ The Reports tab groups all financial statements into four sections.
 
 ### 8.2 Ledgers
 
-- **Material Supplier Ledger** — every transaction with a single
-  material supplier; running balance.
-- **Labour Supplier Ledger (Wage Register)** — per-worker statement
-  of every wage charged (paid + on credit), date-filterable.
+- **Supplier Ledger** — every transaction with a single supplier;
+  running balance.
 - **Bank / Wallet Ledger** — every transaction through a specific
   bank or wallet account.
 - **Project Ledger** — every transaction for a single project; running
@@ -384,14 +384,14 @@ entries — same numbers you'd compute by hand, computed for you.
 ### 8.4 Operations
 
 - **Supplier-wise Spending** — horizontal-bar breakdown of every
-  supplier ranked by total spend (material + labour combined).
+  supplier ranked by total spend (legacy labour included).
   Filter: All Time / 90 days / 30 days.
 
 ### 8.5 Project Analysis
 
 - **Budget vs Actual (BvA)** — pick a project and see:
   - Summary card with budget / actual / remaining and a progress bar.
-  - **Budget Allocation pie**: orange (material) / blue (labour) /
+  - **Budget Allocation pie**: orange (material) / blue (legacy labour, if any) /
     green (remaining).
   - **Material Breakdown pie**: spend split by material type.
   - **Spending Over Time bar**: Day / Week / Month toggle. Y-axis
@@ -596,8 +596,6 @@ Only visible when the APK was built with Supabase credentials. See
 - **Material Types** — add / edit / delete categories that appear in
   the Material Buy form (Brick, Cement, Sand, custom). Procurement
   metadata: unit of measure, coverage rate, waste factor, lead time.
-- **Labour Types** — add / edit / delete worker categories (Mason,
-  Electrician, Plumber, etc.) with optional default daily rate.
 
 ---
 
@@ -606,28 +604,20 @@ Only visible when the APK was built with Supabase credentials. See
 ### 11.1 "I bought material on credit and need to pay later"
 
 1. + → **Material Buy (Credit)** → fill project, supplier, amount.
-2. Later, when paying: + → **Supplier / Worker Payment** → pick the
+2. Later, when paying: + → **Supplier Payment** → pick the
    same supplier, paid-from account, amount.
 
 The supplier balance goes up at step 1 and down at step 2.
 
-### 11.2 "I paid a daily wage today"
+### 11.2 "I paid the labour contractor this week's instalment"
 
-1. + → **Labour Payment** → fill project, worker, paid-from, amount.
+1. Once: Manage → **Material Types** → add the contractor's name.
+2. Each week: + → **Material Buy** → project, material = contractor,
+   amount, tick **Cash**, pick the wallet.
+3. Reports → **Trial Balance** shows the running total paid to them
+   on each project. Compare it with the agreed sum yourself.
 
-Single transaction. No credit phase needed.
-
-### 11.3 "I recorded weekly wages but pay on Saturday"
-
-1. Each work day: + → **Labour on Credit** → project, worker,
-   amount. Builds up the worker's balance.
-2. Saturday: + → **Labour Payment** (or **Supplier / Worker
-   Payment**) → same worker, total amount.
-
-The Labour Payment route is smart — it'll settle the existing credit
-first and only book a new cost if you pay more than is owed.
-
-### 11.4 "Customer paid an advance before any work started"
+### 11.3 "Customer paid an advance before any work started"
 
 1. + → **Receive from Project** → project, account, amount.
 2. It counts as income right away, so profit goes up by the advance.
@@ -635,7 +625,7 @@ first and only book a new cost if you pay more than is owed.
    spend more than you've received, the difference shows as a
    receivable.
 
-### 11.5 "I need to send last month's books to my accountant"
+### 11.4 "I need to send last month's books to my accountant"
 
 1. **Reports → Income Statement** → date range: last month → CSV
    button → share via WhatsApp / email.
@@ -643,7 +633,7 @@ first and only book a new cost if you pay more than is owed.
 3. **Reports → Project Profitability** → CSV.
 4. **Settings → Change Log** → CSV (audit trail).
 
-### 11.6 "Switching to a new phone"
+### 11.5 "Switching to a new phone"
 
 1. On the old phone: **Settings → Share latest backup** → send to
    yourself via WhatsApp / Gmail.
@@ -654,7 +644,7 @@ first and only book a new cost if you pay more than is owed.
 
 All your data is on the new phone.
 
-### 11.7 "The app crashed / something is wrong"
+### 11.6 "The app crashed / something is wrong"
 
 1. **Settings → Audit → Recent Errors**.
 2. Find the entry, tap to expand, tap **Copy full report**.

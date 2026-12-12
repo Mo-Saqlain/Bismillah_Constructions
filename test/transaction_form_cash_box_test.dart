@@ -1,4 +1,4 @@
-// Mobile Material Buy / Labour forms: the Cash box starts unticked (on
+// Mobile Material Buy form: the Cash box starts unticked (on
 // credit) and the wallet picker only appears once it is ticked.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,36 +57,18 @@ void main() {
     expect(tester.widget<CheckboxListTile>(cashBox()).value, isFalse);
     expect(walletPicker(), findsNothing);
     expect(find.text('On credit — owed to the supplier'), findsOneWidget);
-    expect(find.text('Material Supplier *'), findsOneWidget);
+    expect(find.text('Supplier *'), findsOneWidget);
 
     await tester.tap(cashBox());
     await tester.pumpAndSettle();
 
     expect(walletPicker(), findsOneWidget);
-    expect(find.text('Material Supplier *'), findsNothing,
+    expect(find.text('Supplier *'), findsNothing,
         reason: 'counter purchases have no supplier');
   });
 
-  testWidgets('Labour: one form, credit by default, Cash makes it a payment',
-      (tester) async {
-    await pumpForm(tester, TxnKind.labourCredit);
-    expect(find.text('Labour'), findsWidgets);
-    expect(tester.widget<CheckboxListTile>(cashBox()).value, isFalse);
-    expect(walletPicker(), findsNothing);
-    expect(find.text('     Cr  ${Accounts.supplierPayables.name}'),
-        findsOneWidget,
-        reason: 'unticked posts Labour on Credit');
-
-    await tester.tap(cashBox());
-    await tester.pumpAndSettle();
-
-    expect(walletPicker(), findsOneWidget);
-    expect(find.text('     Cr  Cash / Bank'), findsOneWidget,
-        reason: 'ticked posts a Labour Payment from the wallet');
-  });
-
-  test('picker offers a single Labour entry', () {
+  test('labour was removed: the picker offers no labour entry', () {
     expect(kPickerTxnKinds.contains(TxnKind.labourPayment), isFalse);
-    expect(kPickerTxnKinds.contains(TxnKind.labourCredit), isTrue);
+    expect(kPickerTxnKinds.contains(TxnKind.labourCredit), isFalse);
   });
 }

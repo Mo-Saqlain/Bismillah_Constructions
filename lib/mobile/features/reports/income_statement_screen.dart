@@ -173,15 +173,15 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                               '    Untracked (no inventory row)',
                               -d.materialUntracked,
                             ),
-                          _row(
-                            context,
-                            'Labour Costs',
-                            -f.labCosts,
-                            bold: true,
-                          ),
-                          // Labour breakdown by worker. Skip when no
-                          // entries — keeps the report tight on
-                          // material-only projects.
+                          // Labour was removed; only legacy entries
+                          // can still carry a Labour Costs balance.
+                          if (f.labCosts != 0)
+                            _row(
+                              context,
+                              'Labour Costs (legacy)',
+                              -f.labCosts,
+                              bold: true,
+                            ),
                           ..._sortedByValueDesc(d.labourBySupplier).map(
                             (e) => _row(
                               context,
@@ -285,10 +285,11 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                                     '    Untracked (no inventory row)',
                                     (-d.materialUntracked).toStringAsFixed(2),
                                   ],
-                                [
-                                  'Labour Costs',
-                                  (-f.labCosts).toStringAsFixed(2),
-                                ],
+                                if (f.labCosts != 0)
+                                  [
+                                    'Labour Costs (legacy)',
+                                    (-f.labCosts).toStringAsFixed(2),
+                                  ],
                                 for (final e in _sortedByValueDesc(
                                   d.labourBySupplier,
                                 ))

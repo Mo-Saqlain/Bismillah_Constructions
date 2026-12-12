@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/followups/followups_screen.dart';
-import 'package:bismillah_constructions/mobile/features/manage/labour_types_screen.dart';
 import 'package:bismillah_constructions/mobile/features/manage/material_types_screen.dart';
 import 'package:bismillah_constructions/mobile/features/parties/banks_screen.dart';
 import 'package:bismillah_constructions/mobile/features/parties/parties_screen.dart';
@@ -31,8 +30,6 @@ class ManageTab extends ConsumerWidget {
             (_) => const BanksScreen()),
         SubScreen(Icons.category_outlined, 'Material Types',
             (_) => const MaterialTypesScreen()),
-        SubScreen(Icons.engineering_outlined, 'Labour Types',
-            (_) => const LabourTypesScreen()),
         SubScreen(Icons.pending_actions_outlined, 'Recovery Follow-ups',
             (_) => const FollowUpsScreen()),
         if (isAdmin)

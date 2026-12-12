@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/money_input.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
@@ -139,7 +138,6 @@ class _SuppliersScreenState extends ConsumerState<SuppliersScreen> {
   Widget? _subtitle(Party p) {
     final lines = <String>[];
     if (p.phone != null) lines.add(p.phone!);
-    if (p.category != null) lines.add(p.category!.label);
     if (p.taxStatus != null) lines.add('Tax: ${p.taxStatus}');
     if (p.archived) lines.add('ARCHIVED');
     if (lines.isEmpty) return null;
@@ -232,7 +230,9 @@ class _SuppliersScreenState extends ConsumerState<SuppliersScreen> {
           ? ''
           : moneyInputText(initialOpening),
     );
-    SupplierCategory? category = existing?.category;
+    // Category is no longer chosen in the UI (labour was removed, so it no
+    // longer splits the pickers); an existing value is just preserved.
+    final category = existing?.category;
 
     if (!context.mounted) return;
 
@@ -270,29 +270,6 @@ class _SuppliersScreenState extends ConsumerState<SuppliersScreen> {
                     labelText: 'Phone (optional)',
                   ),
                   keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Category (optional)',
-                    style: Theme.of(ctx).textTheme.labelLarge,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // SegmentedButton, not a dropdown: the popup mis-positions
-                // inside a scrollable bottom sheet. emptySelectionAllowed keeps
-                // the field genuinely optional (no category picked yet).
-                SegmentedButton<SupplierCategory>(
-                  segments: SupplierCategory.values
-                      .map((c) => ButtonSegment(value: c, label: Text(c.label)))
-                      .toList(),
-                  selected: category == null ? {} : {category!},
-                  emptySelectionAllowed: true,
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) => setSheetState(
-                    () => category = s.isEmpty ? null : s.first,
-                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(

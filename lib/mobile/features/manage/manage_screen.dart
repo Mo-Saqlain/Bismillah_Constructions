@@ -6,13 +6,12 @@ import 'package:bismillah_constructions/mobile/features/home/home_screen.dart' s
 import 'package:bismillah_constructions/mobile/features/parties/banks_screen.dart';
 import 'package:bismillah_constructions/mobile/features/parties/parties_screen.dart';
 import 'package:bismillah_constructions/mobile/features/projects/projects_screen.dart';
-import 'package:bismillah_constructions/mobile/features/manage/labour_types_screen.dart';
 import 'package:bismillah_constructions/mobile/features/manage/material_types_screen.dart';
 import 'package:bismillah_constructions/mobile/features/manage/user_management_screen.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 
 /// "Manage" tab — landing page that gathers entity-management screens
-/// (Projects, Suppliers, Wallets/Banks, Material/Labour Types, Follow-ups, and User Management).
+/// (Projects, Suppliers, Wallets/Banks, Material Types, Follow-ups, and User Management).
 class ManageScreen extends ConsumerWidget {
   const ManageScreen({super.key});
 
@@ -73,15 +72,6 @@ class ManageScreen extends ConsumerWidget {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const MaterialTypesScreen()),
-            ),
-          ),
-          _ManageCard(
-            icon: Icons.engineering,
-            color: Colors.purple,
-            title: 'Labour Types',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const LabourTypesScreen()),
             ),
           ),
           _ManageCard(

@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/money_input.dart';
-import 'package:bismillah_constructions/shared/data/models/labour_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/material_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
@@ -18,26 +17,20 @@ import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/quick_add.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
 
-enum ExpenseSheetKind { material, labour }
-
-/// Spreadsheet-style entry for one project: pick the project and date once,
-/// then one row per purchase / wage line, all saved together.
+/// Spreadsheet-style Material Buy entry for one project: pick the project
+/// and date once, then one row per purchase, all saved together. Labour
+/// contractors are recorded here too, as a material type named after them.
 ///
-/// Every row starts **on credit**. Ticking its Cash box means paid now, and
-/// only then does the wallet picker appear:
-///   * Material: Cash = counter purchase from the wallet (no supplier);
-///     unticked = bought on credit from the supplier.
-///   * Labour: Cash = Labour Payment from the wallet (settles wages already
-///     owed first); unticked = Labour on Credit.
-/// Supplier, material / labour type and wallet can each be quick-added
-/// from their cell with the "+" button.
+/// Every row starts **on credit** from the supplier. Ticking its Cash box
+/// makes it a counter purchase paid now (no supplier), and only then does
+/// the wallet picker appear. Supplier, material type and wallet can each be
+/// quick-added from their cell with the "+" button.
 ///
 /// The sheet starts with one row; "Add row" appends another. Rows are never
 /// added implicitly (ticking Cash or typing in the last row doesn't add
 /// one). Rows left blank are ignored on save.
 class ExpenseSheetScreen extends ConsumerStatefulWidget {
-  const ExpenseSheetScreen({super.key, required this.kind});
-  final ExpenseSheetKind kind;
+  const ExpenseSheetScreen({super.key});
 
   @override
   ConsumerState<ExpenseSheetScreen> createState() => _ExpenseSheetScreenState();
@@ -54,10 +47,10 @@ class _SheetRow {
   final key = UniqueKey();
   String? supplierId;
 
-  /// Material type (material sheet) or labour type (labour sheet).
+  /// Material type.
   String? item;
 
-  /// Counter purchase (material) / paid now (labour).
+  /// Counter purchase paid now from [wallet].
   bool paid = false;
   Account? wallet;
   final memo = TextEditingController();
@@ -99,22 +92,20 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   DateTime _date = DateTime.now();
   bool _saving = false;
 
-  bool get _isMaterial => widget.kind == ExpenseSheetKind.material;
-
   /// Below this the grid scrolls sideways rather than crushing its columns.
   static const double _minGridWidth = 1180;
   static const double _gap = 6;
 
-  List<_Col> get _cols => [
-        const _Col('#', width: 34, center: true),
-        _Col(_isMaterial ? 'Supplier' : 'Labour Provider', flex: 6),
-        _Col(_isMaterial ? 'Material' : 'Labour Type', flex: 5),
-        _Col(_isMaterial ? 'Qty' : 'Workers', flex: 2),
-        const _Col('Amount', flex: 3),
-        const _Col('Payment', flex: 6),
-        const _Col('Memo', flex: 5),
-        const _Col('', width: 40),
-      ];
+  static const _cols = [
+    _Col('#', width: 34, center: true),
+    _Col('Supplier', flex: 6),
+    _Col('Material', flex: 5),
+    _Col('Qty', flex: 2),
+    _Col('Amount', flex: 3),
+    _Col('Payment', flex: 6),
+    _Col('Memo', flex: 5),
+    _Col('', width: 40),
+  ];
 
   @override
   void initState() {
@@ -205,48 +196,26 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       final entities = await ref.read(entityRepoProvider.future);
       final svc = ExpenseSheetService(ledger, entities);
 
-      final SheetPostResult res;
-      if (_isMaterial) {
-        final types = await ref.read(materialTypesProvider.future);
-        res = await svc.postMaterialSheet(
-          projectId: _projectId!,
-          date: _date,
-          lines: [
-            for (final r in filled)
-              MaterialSheetLine(
-                materialType: r.item!,
-                uom: types.firstWhereOrNull((t) => t.name == r.item)?.uom ?? '',
-                amount: r.amountValue,
-                supplierId: r.paid ? null : r.supplierId,
-                quantity: r.qty.text.trim().isEmpty
-                    ? null
-                    : double.tryParse(r.qty.text.replaceAll(',', '').trim()),
-                counter: r.paid,
-                paidFrom: r.paid ? r.wallet : null,
-                memo: _memoOf(r),
-              ),
-          ],
-        );
-      } else {
-        res = await svc.postLabourSheet(
-          projectId: _projectId!,
-          date: _date,
-          lines: [
-            for (final r in filled)
-              LabourSheetLine(
-                supplierId: r.supplierId!,
-                amount: r.amountValue,
-                labourType: r.item,
-                workers: r.qty.text.trim().isEmpty
-                    ? null
-                    : int.tryParse(r.qty.text.trim()),
-                paid: r.paid,
-                paidFrom: r.paid ? r.wallet : null,
-                memo: _memoOf(r),
-              ),
-          ],
-        );
-      }
+      final types = await ref.read(materialTypesProvider.future);
+      final res = await svc.postMaterialSheet(
+        projectId: _projectId!,
+        date: _date,
+        lines: [
+          for (final r in filled)
+            MaterialSheetLine(
+              materialType: r.item!,
+              uom: types.firstWhereOrNull((t) => t.name == r.item)?.uom ?? '',
+              amount: r.amountValue,
+              supplierId: r.paid ? null : r.supplierId,
+              quantity: r.qty.text.trim().isEmpty
+                  ? null
+                  : double.tryParse(r.qty.text.replaceAll(',', '').trim()),
+              counter: r.paid,
+              paidFrom: r.paid ? r.wallet : null,
+              memo: _memoOf(r),
+            ),
+        ],
+      );
 
       // Saved lines leave the sheet immediately so a retry after a partial
       // failure can never post them twice.
@@ -303,8 +272,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   // ── Quick add ─────────────────────────────────────────────────────────
 
   Future<void> _addSupplier(_SheetRow r) async {
-    final p = await quickAddSupplier(context, ref,
-        _isMaterial ? SupplierCategory.material : SupplierCategory.labor);
+    final p = await quickAddSupplier(context, ref);
     if (p == null || !mounted) return;
     setState(() {
       r.supplierId = p.id;
@@ -313,9 +281,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   }
 
   Future<void> _addItemType(_SheetRow r) async {
-    final name = _isMaterial
-        ? await quickAddMaterialType(context, ref)
-        : await quickAddLabourType(context, ref);
+    final name = await quickAddMaterialType(context, ref);
     if (name == null || !mounted) return;
     setState(() {
       r.item = name;
@@ -364,13 +330,12 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     final suppliersAsync = ref.watch(suppliersProvider);
     final walletsAsync = ref.watch(cashLikeAccountsProvider);
     final materialAsync = ref.watch(materialTypesProvider);
-    final labourAsync = ref.watch(labourTypesProvider);
 
     final firstError = [
       projectsAsync,
       suppliersAsync,
       walletsAsync,
-      if (_isMaterial) materialAsync else labourAsync,
+      materialAsync,
     ].firstWhereOrNull((a) => a.hasError && !a.hasValue);
     if (firstError != null) {
       return Scaffold(
@@ -380,23 +345,14 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     final suppliers = suppliersAsync.valueOrNull;
     final wallets = walletsAsync.valueOrNull;
     final materialTypes = materialAsync.valueOrNull;
-    final labourTypes = labourAsync.valueOrNull;
     if (projects == null ||
         suppliers == null ||
         wallets == null ||
-        (_isMaterial ? materialTypes == null : labourTypes == null)) {
+        materialTypes == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    // A `null`/uncategorised party matches either side (legacy); `both`
-    // matches both — see SupplierCategory.suppliesLabour/suppliesMaterial.
-    final parties = suppliers
-        .where((s) =>
-            s.category == null ||
-            (_isMaterial
-                ? s.category!.suppliesMaterial
-                : s.category!.suppliesLabour))
-        .toList();
+    final parties = suppliers;
 
     final filled = _rows.where((r) => !r.isBlank).toList();
     final total = filled.fold<double>(0, (s, r) => s + r.amountValue);
@@ -444,8 +400,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
                         key: _rows[i].key,
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
-                          child: _rowView(i, _rows[i], parties, wallets,
-                              materialTypes, labourTypes),
+                          child: _rowView(
+                              i, _rows[i], parties, wallets, materialTypes),
                         ),
                       ),
                     ),
@@ -508,8 +464,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
               child: Text(
                 'Rows are on credit unless you tick Cash — then pick the '
                 'wallet it was paid from. Use + to add a missing '
-                '${_isMaterial ? 'supplier, material' : 'provider, labour type'}'
-                ' or wallet.',
+                'supplier, material or wallet. Pay a labour contractor by '
+                'picking their name as the material and ticking Cash.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -545,7 +501,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       r.paid = paid;
       if (paid) {
         r.wallet ??= wallets.firstOrNull;
-        if (_isMaterial) r.supplierId = null;
+        r.supplierId = null;
       } else {
         r.wallet = null;
       }
@@ -558,8 +514,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     _SheetRow r,
     List<Party> parties,
     List<Account> wallets,
-    List<MaterialTypeDef>? materialTypes,
-    List<LabourTypeDef>? labourTypes,
+    List<MaterialTypeDef> materialTypes,
   ) {
     final scheme = Theme.of(context).colorScheme;
     // Validators only bite on rows the user has started; the trailing blank
@@ -574,7 +529,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       r.wallet = null;
     }
 
-    final supplierDisabled = _isMaterial && r.paid;
+    final supplierDisabled = r.paid;
 
     final supplierCell = SearchableDropdown<String>(
       value: r.supplierId,
@@ -596,55 +551,31 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       decoration: const InputDecoration(hintText: 'Optional note'),
     );
 
-    final Widget itemCell;
-    if (_isMaterial) {
-      final types = materialTypes!;
-      itemCell = SearchableDropdown<String>(
-        value: types.any((t) => t.name == r.item) ? r.item : null,
-        items: types.map((t) => t.name).toList(),
-        labelOf: (n) => n,
-        labelText: '',
-        hintText: types.isEmpty ? 'Add with +' : 'Search…',
-        onChanged: (v) => setState(() {
-          r.item = v;
-          _ensureOneRow();
-        }),
-        validator: (v) => req(v == null, 'Required'),
-      );
-    } else {
-      final types = labourTypes!;
-      itemCell = SearchableDropdown<String?>(
-        value: types.any((t) => t.name == r.item) ? r.item : null,
-        items: [null, ...types.map((t) => t.name)],
-        labelOf: (n) => n ?? '— None —',
-        labelText: '',
-        hintText: 'Optional',
-        onChanged: (v) => setState(() {
-          r.item = v;
-          // Same convenience as the single form: prefill the type's daily
-          // rate when no amount has been typed yet.
-          final rate =
-              types.firstWhereOrNull((t) => t.name == v)?.defaultDailyRate;
-          if (rate != null && r.amount.text.trim().isEmpty) {
-            r.amount.text = moneyInputText(rate);
-          }
-          _ensureOneRow();
-        }),
-      );
-    }
+    final types = materialTypes;
+    final itemCell = SearchableDropdown<String>(
+      value: types.any((t) => t.name == r.item) ? r.item : null,
+      items: types.map((t) => t.name).toList(),
+      labelOf: (n) => n,
+      labelText: '',
+      hintText: types.isEmpty ? 'Add with +' : 'Search…',
+      onChanged: (v) => setState(() {
+        r.item = v;
+        _ensureOneRow();
+      }),
+      validator: (v) => req(v == null, 'Required'),
+    );
 
     final qtyCell = TextFormField(
       controller: r.qty,
-      keyboardType: TextInputType.numberWithOptions(decimal: _isMaterial),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
       inputFormatters: [
-        FilteringTextInputFormatter.allow(
-            _isMaterial ? RegExp(r'[0-9.]') : RegExp(r'[0-9]')),
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
       ],
       decoration: const InputDecoration(hintText: 'Opt.'),
       validator: (v) {
         final t = (v ?? '').trim();
         if (r.isBlank || t.isEmpty) return null;
-        final n = _isMaterial ? double.tryParse(t) : int.tryParse(t);
+        final n = double.tryParse(t);
         return n == null || n <= 0 ? 'Invalid' : null;
       },
     );
@@ -682,10 +613,9 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Tooltip(
-          message: _isMaterial
-              ? 'Cash: counter purchase paid now from a wallet (no supplier). '
-                  'Unticked = bought on credit from the supplier.'
-              : 'Cash: paid now from a wallet. Unticked = wages owed on credit.',
+          message:
+              'Cash: counter purchase paid now from a wallet (no supplier). '
+              'Unticked = bought on credit from the supplier.',
           child: InkWell(
             borderRadius: BorderRadius.circular(4),
             onTap: () => _setPaid(r, !r.paid, wallets),
@@ -747,12 +677,12 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       number,
       _withAdd(
         supplierCell,
-        _isMaterial ? 'New supplier' : 'New labour provider',
+        'New supplier',
         supplierDisabled ? null : () => _addSupplier(r),
       ),
       _withAdd(
         itemCell,
-        _isMaterial ? 'New material' : 'New labour type',
+        'New material',
         () => _addItemType(r),
       ),
       qtyCell,
