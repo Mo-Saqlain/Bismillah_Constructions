@@ -293,17 +293,23 @@ void main() {
       }
     });
 
-    testWidgets('typing in the last row adds a new blank row and a total',
+    testWidgets('rows are only added with Add row, never implicitly',
         (tester) async {
       await pumpSheet(tester, ExpenseSheetKind.material);
       expect(find.byType(Checkbox), findsOneWidget);
 
       await tester.enterText(find.widgetWithText(TextFormField, '0'), '2500');
       await tester.pump();
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pump();
 
-      expect(find.byType(Checkbox), findsNWidgets(2),
-          reason: 'a fresh blank row is appended');
+      expect(find.byType(Checkbox), findsOneWidget,
+          reason: 'typing and ticking Cash must not append a row');
       expect(find.text('Save all (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Add row'));
+      await tester.pump();
+      expect(find.byType(Checkbox), findsNWidgets(2));
     });
 
     testWidgets('rows start on credit; ticking Cash shows the wallet picker',
@@ -407,6 +413,8 @@ void main() {
       await tester.pump();
 
       // Row 2: counter purchase paid from Cash.
+      await tester.tap(find.text('Add row'));
+      await tester.pump();
       await tester.tap(find.byType(Checkbox).at(1));
       await tester.pump();
       await choose(strMenu(4), 'Cement Bags');

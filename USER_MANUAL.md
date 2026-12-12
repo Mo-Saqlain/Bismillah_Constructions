@@ -156,8 +156,8 @@ Wages for workers on a project. One form covers both cases:
 ### 5.3 Desktop: Material and Labour sheets
 
 On Windows, Material Buy and Labour are spreadsheets: pick the project
-and date once, then enter one row per purchase or wage line and press
-**Save all**. Each row has the same Cash box (unticked = on credit),
+and date once, then enter one row per purchase or wage line (tap
+**+ Add row** for the next one) and press **Save all**. Each row has the same Cash box (unticked = on credit),
 and **+** buttons to add a supplier, material / labour type or wallet.
 
 ### 5.4 Supplier / Worker Payment

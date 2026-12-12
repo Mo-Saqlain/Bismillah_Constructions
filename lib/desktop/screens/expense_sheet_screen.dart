@@ -32,8 +32,9 @@ enum ExpenseSheetKind { material, labour }
 /// Supplier, material / labour type and wallet can each be quick-added
 /// from their cell with the "+" button.
 ///
-/// A blank row is always kept at the bottom (like an Access "new record"
-/// row) and blank rows are ignored on save.
+/// The sheet starts with one row; "Add row" appends another. Rows are never
+/// added implicitly (ticking Cash or typing in the last row doesn't add
+/// one). Rows left blank are ignored on save.
 class ExpenseSheetScreen extends ConsumerStatefulWidget {
   const ExpenseSheetScreen({super.key, required this.kind});
   final ExpenseSheetKind kind;
@@ -118,7 +119,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   @override
   void initState() {
     super.initState();
-    _ensureTrailingBlank();
+    _ensureOneRow();
   }
 
   @override
@@ -129,16 +130,19 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     super.dispose();
   }
 
+  /// Rebuild only, for the footer totals and Save button count.
   void _onRowEdited() {
     if (!mounted) return;
-    setState(_ensureTrailingBlank);
+    setState(() {});
   }
 
-  void _ensureTrailingBlank() {
-    if (_rows.isEmpty || !_rows.last.isBlank) {
-      _rows.add(_SheetRow(_onRowEdited));
-    }
+  /// The sheet is never empty: removing or saving the last row leaves one
+  /// blank row to type into.
+  void _ensureOneRow() {
+    if (_rows.isEmpty) _rows.add(_SheetRow(_onRowEdited));
   }
+
+  void _addRow() => setState(() => _rows.add(_SheetRow(_onRowEdited)));
 
   /// Controllers are disposed after the frame so the TextFields being
   /// unmounted in this rebuild never touch a disposed controller.
@@ -148,7 +152,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       for (final r in gone) {
         _rows.remove(r);
       }
-      _ensureTrailingBlank();
+      _ensureOneRow();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final r in gone) {
@@ -304,7 +308,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     if (p == null || !mounted) return;
     setState(() {
       r.supplierId = p.id;
-      _ensureTrailingBlank();
+      _ensureOneRow();
     });
   }
 
@@ -315,7 +319,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     if (name == null || !mounted) return;
     setState(() {
       r.item = name;
-      _ensureTrailingBlank();
+      _ensureOneRow();
     });
   }
 
@@ -426,8 +430,17 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                      itemCount: _rows.length,
-                      itemBuilder: (_, i) => KeyedSubtree(
+                      itemCount: _rows.length + 1,
+                      itemBuilder: (_, i) => i == _rows.length
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: OutlinedButton.icon(
+                                onPressed: _saving ? null : _addRow,
+                                icon: const Icon(Icons.add),
+                                label: const Text('Add row'),
+                              ),
+                            )
+                          : KeyedSubtree(
                         key: _rows[i].key,
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
@@ -536,7 +549,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       } else {
         r.wallet = null;
       }
-      _ensureTrailingBlank();
+      _ensureOneRow();
     });
   }
 
@@ -573,7 +586,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       enabled: !supplierDisabled,
       onChanged: (v) => setState(() {
         r.supplierId = v;
-        _ensureTrailingBlank();
+        _ensureOneRow();
       }),
       validator: (v) => req(!supplierDisabled && v == null, 'Required'),
     );
@@ -594,7 +607,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
         hintText: types.isEmpty ? 'Add with +' : 'Search…',
         onChanged: (v) => setState(() {
           r.item = v;
-          _ensureTrailingBlank();
+          _ensureOneRow();
         }),
         validator: (v) => req(v == null, 'Required'),
       );
@@ -615,7 +628,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
           if (rate != null && r.amount.text.trim().isEmpty) {
             r.amount.text = moneyInputText(rate);
           }
-          _ensureTrailingBlank();
+          _ensureOneRow();
         }),
       );
     }
@@ -710,8 +723,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       },
     );
 
-    final isTrailingBlank = index == _rows.length - 1 && r.isBlank;
-    final deleteCell = isTrailingBlank
+    final lonelyBlank = _rows.length == 1 && r.isBlank;
+    final deleteCell = lonelyBlank
         ? const SizedBox.shrink()
         : IconButton(
             tooltip: 'Remove row',
@@ -723,7 +736,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     final number = Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Text(
-        isTrailingBlank ? '*' : '${index + 1}',
+        '${index + 1}',
         textAlign: TextAlign.center,
         style: TextStyle(
             color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
