@@ -5,6 +5,7 @@ import 'package:bismillah_constructions/shared/core/error_reporter.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/desktop/desktop_shell.dart';
 import 'package:bismillah_constructions/desktop/desktop_theme.dart';
+import 'package:bismillah_constructions/desktop/widgets/window_bar.dart';
 
 class DesktopApp extends ConsumerWidget {
   const DesktopApp({super.key});
@@ -29,6 +30,8 @@ class DesktopApp extends ConsumerWidget {
       themeMode: mode,
       theme: buildDesktopTheme(brightness: Brightness.light),
       darkTheme: buildDesktopTheme(brightness: Brightness.dark),
+      // Custom title bar above every screen, login included.
+      builder: (context, child) => WindowFrame(child: child),
       home: const DesktopShell(),
     );
   }

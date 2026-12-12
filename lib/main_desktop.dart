@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'package:bismillah_constructions/shared/core/app_restart.dart';
 import 'package:bismillah_constructions/shared/core/constants.dart';
@@ -19,6 +20,21 @@ import 'package:bismillah_constructions/desktop/desktop_app.dart';
 /// Windows/Linux).
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Hide the native Windows title bar; the app draws its own (WindowBar),
+  // merged with the app bar, with its own minimize / maximize / close.
+  await windowManager.ensureInitialized();
+  await windowManager.waitUntilReadyToShow(
+    const WindowOptions(
+      title: 'Bismillah Constructions',
+      titleBarStyle: TitleBarStyle.hidden,
+      minimumSize: Size(960, 600),
+    ),
+    () async {
+      await windowManager.show();
+      await windowManager.focus();
+    },
+  );
 
   if (SupabaseConfig.configured) {
     await Supabase.initialize(

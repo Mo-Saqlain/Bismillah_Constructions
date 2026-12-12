@@ -49,6 +49,7 @@ dependencies:
 
   # WhatsApp deep-linking (wa.me) for the post-transaction send prompt
   url_launcher: ^6.3.0
+  window_manager: ^0.5.2
 
 dev_dependencies:
   flutter_test:

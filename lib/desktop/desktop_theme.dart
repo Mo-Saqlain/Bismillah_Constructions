@@ -84,7 +84,10 @@ ThemeData buildDesktopTheme({Brightness brightness = Brightness.light}) {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         elevation: 0,
-        minimumSize: const Size.fromHeight(40),
+        // Finite min width: `Size.fromHeight` means *infinite* width and
+        // crashes any FilledButton placed in a Row (sheet footers, dialog
+        // actions). Full-width buttons still stretch inside stretched Columns.
+        minimumSize: const Size(64, 40),
         shape: box(),
       ),
     ),

@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:bismillah_constructions/shared/providers/providers.dart';
-import 'package:bismillah_constructions/shared/widgets/sync_indicator.dart';
 import 'package:bismillah_constructions/mobile/features/auth/login_screen.dart';
 import 'package:bismillah_constructions/desktop/tabs/dashboard_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/manage_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/reports_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/settings_tab.dart';
 import 'package:bismillah_constructions/desktop/tabs/transactions_tab.dart';
+import 'package:bismillah_constructions/desktop/widgets/window_bar.dart';
 
 class _TabDef {
   const _TabDef(this.label, this.icon, this.selectedIcon, this.builder);
@@ -18,11 +18,12 @@ class _TabDef {
   final Widget Function() builder;
 }
 
-/// The desktop application shell: a slim global top bar, a retractable
+/// The desktop application shell: a retractable
 /// left [NavigationRail] with the same five destinations as the phone's
 /// bottom bar (Dashboard, Transactions, Manage, Reports [admin], Settings),
 /// and an [IndexedStack] of per-tab [Navigator]s so each tab keeps its own
-/// back-stack and state.
+/// back-stack and state. The window bar above it (menu toggle, tab title,
+/// account, window buttons) is [WindowBar], mounted by `DesktopApp`.
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({super.key});
 
@@ -32,7 +33,6 @@ class DesktopShell extends ConsumerStatefulWidget {
 
 class _DesktopShellState extends ConsumerState<DesktopShell> {
   int _index = 0;
-  bool _railExtended = true;
 
   final Map<String, GlobalKey<NavigatorState>> _navKeysByLabel = {};
 
@@ -65,16 +65,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     }
   }
 
-  void _toggleTheme() {
-    final mode = ref.read(themeModeProvider);
-    final isDark = mode == ThemeMode.dark ||
-        (mode == ThemeMode.system &&
-            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
-    ref
-        .read(themeModeProvider.notifier)
-        .setMode(isDark ? ThemeMode.light : ThemeMode.dark);
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
@@ -87,27 +77,24 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
       _index = 0;
     }
 
-    final mode = ref.watch(themeModeProvider);
-    final isDark = mode == ThemeMode.dark ||
-        (mode == ThemeMode.system &&
-            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
     final scheme = Theme.of(context).colorScheme;
+    final railExtended = ref.watch(desktopRailExtendedProvider);
+
+    // Publish the current tab's label for the window bar.
+    final title = tabs[_index].label;
+    if (ref.read(desktopTabTitleProvider) != title) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(desktopTabTitleProvider.notifier).state = title;
+      });
+    }
 
     return Scaffold(
       body: Column(
         children: [
-          _TopBar(
-            title: tabs[_index].label,
-            railExtended: _railExtended,
-            isDark: isDark,
-            onToggleRail: () =>
-                setState(() => _railExtended = !_railExtended),
-            onToggleTheme: _toggleTheme,
-          ),
           Expanded(
             child: Row(
               children: [
-                _buildRail(scheme, tabs),
+                _buildRail(scheme, tabs, railExtended),
                 VerticalDivider(width: 1, thickness: 1, color: scheme.outlineVariant),
                 Expanded(
                   child: IndexedStack(
@@ -132,20 +119,21 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     );
   }
 
-  Widget _buildRail(ColorScheme scheme, List<_TabDef> tabs) {
+  Widget _buildRail(
+      ColorScheme scheme, List<_TabDef> tabs, bool railExtended) {
     return SingleChildScrollView(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          minHeight: MediaQuery.sizeOf(context).height - 52,
+          minHeight: MediaQuery.sizeOf(context).height - kWindowBarHeight,
         ),
         child: IntrinsicHeight(
           child: NavigationRail(
-            extended: _railExtended,
+            extended: railExtended,
             minWidth: 64,
             minExtendedWidth: 208,
             selectedIndex: _index,
             onDestinationSelected: (i) => _select(i, tabs),
-            labelType: _railExtended ? null : NavigationRailLabelType.none,
+            labelType: railExtended ? null : NavigationRailLabelType.none,
             destinations: [
               for (final t in tabs)
                 NavigationRailDestination(
@@ -155,106 +143,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Slim, flat global chrome bar: rail toggle · app + tab title · theme toggle · user avatar.
-class _TopBar extends ConsumerWidget {
-  const _TopBar({
-    required this.title,
-    required this.railExtended,
-    required this.isDark,
-    required this.onToggleRail,
-    required this.onToggleTheme,
-  });
-
-  final String title;
-  final bool railExtended;
-  final bool isDark;
-  final VoidCallback onToggleRail;
-  final VoidCallback onToggleTheme;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
-    final user = ref.watch(currentUserProvider);
-
-    return Material(
-      color: Theme.of(context).cardColor,
-      child: Container(
-        height: 52,
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(color: scheme.outlineVariant, width: 1),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: railExtended ? 'Collapse menu' : 'Expand menu',
-              icon: const Icon(Icons.menu),
-              onPressed: onToggleRail,
-            ),
-            const SizedBox(width: 4),
-            Text('Bismillah',
-                style: TextStyle(
-                  color: scheme.primary,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
-                  letterSpacing: 0.2,
-                )),
-            const SizedBox(width: 10),
-            Container(width: 1, height: 20, color: scheme.outlineVariant),
-            const SizedBox(width: 10),
-            Text(title,
-                style: TextStyle(
-                  color: scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                )),
-            const Spacer(),
-            if (user != null) ...[
-              Chip(
-                visualDensity: VisualDensity.compact,
-                avatar: Icon(
-                  user.isAdmin ? Icons.admin_panel_settings : Icons.person,
-                  size: 16,
-                  color: scheme.primary,
-                ),
-                label: Text(
-                  '${user.username} (${user.role.toUpperCase()})',
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: 'Log out',
-                icon: const Icon(Icons.logout, size: 20, color: Colors.red),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  await ref.read(authNotifierProvider.notifier).logout();
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Logged out of user session.'),
-                      duration: Duration(seconds: 3),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(width: 8),
-            ],
-            const SyncIndicator(),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: isDark ? 'Switch to light mode' : 'Switch to dark mode',
-              icon: Icon(isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-              onPressed: onToggleTheme,
-            ),
-          ],
         ),
       ),
     );
