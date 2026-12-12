@@ -134,35 +134,6 @@ class DashboardScreen extends ConsumerWidget {
                     const SizedBox(height: 8),
                     _ProjectsAtRiskCard(risks: s.projectsAtRisk),
                   ],
-                  if (s.customerDeposits > 0) ...[
-                    const SizedBox(height: 8),
-                    Card(
-                      color: Colors.orange.shade700.withValues(alpha: 0.10),
-                      child: ListTile(
-                        leading: Icon(
-                          Icons.savings_outlined,
-                          color: Colors.orange.shade800,
-                        ),
-                        title: Text(
-                          'Customer Deposits (owed back)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: Colors.orange.shade800,
-                          ),
-                        ),
-                        subtitle: const Text(
-                          'Money received from customers that hasn’t yet been earned through cost-incurred work.',
-                        ),
-                        trailing: Text(
-                          fmtMoney(s.customerDeposits),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Colors.orange.shade800,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   const _OverdueFollowUpsTile(),
                   if (s.counterReceivables > 0 || s.counterPayables > 0) ...[

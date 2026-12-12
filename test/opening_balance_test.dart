@@ -92,7 +92,6 @@ void main() {
   test('Project negative opening balance means project owes us (shows in receivables)', () async {
     final project = await entityRepo.createProject(
       name: 'Site A Plaza',
-      model: ProjectModel.withMaterial,
       budget: 500000,
     );
 
@@ -117,7 +116,6 @@ void main() {
   test('Project positive opening balance means customer advance/surplus (not in receivables)', () async {
     final project = await entityRepo.createProject(
       name: 'Villa B',
-      model: ProjectModel.withMaterial,
       budget: 1000000,
     );
 
@@ -142,7 +140,6 @@ void main() {
   test('Project editing opening balance replaces old entry cleanly without duplicates', () async {
     final project = await entityRepo.createProject(
       name: 'Residency C',
-      model: ProjectModel.withMaterial,
       budget: 800000,
     );
 

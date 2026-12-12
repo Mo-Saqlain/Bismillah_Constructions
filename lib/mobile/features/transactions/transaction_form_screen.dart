@@ -13,9 +13,8 @@ import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
+import 'package:bismillah_constructions/mobile/features/common/quick_add.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
-import 'package:bismillah_constructions/mobile/features/manage/labour_types_screen.dart';
-import 'package:bismillah_constructions/mobile/features/manage/material_types_screen.dart';
 
 class TransactionFormScreen extends ConsumerStatefulWidget {
   const TransactionFormScreen({
@@ -57,12 +56,17 @@ class _TransactionFormScreenState
   bool _saving = false;
   bool _loadingTxn = false;
 
-  /// When the user ticks "Counter purchase" on the Material Buy form, the
-  /// posting switches from `postMaterialBuy` (Dr Material Costs / Cr
-  /// Supplier Payables) to `postMaterialCounter` (Dr Material Costs / Cr
-  /// Cash|Bank). No supplier is attached; the cash-like account is asked
-  /// for instead.
+  /// Material Buy "Cash" box. Unticked (default) = bought on credit from
+  /// the supplier (`postMaterialBuy`); ticked = counter purchase paid from a
+  /// wallet (`postMaterialCounter`), no supplier, and only then is the
+  /// wallet asked for.
   bool _counterPurchase = false;
+
+  /// Labour "Cash" box. Labour Payment and Labour on Credit are one form:
+  /// unticked (default) = wages owed (Labour on Credit); ticked = Labour
+  /// Payment from a wallet (smart-settles wages already owed first).
+  /// Locked when editing, since that would change what the entry is.
+  late bool _labourPaid = widget.kind == TxnKind.labourPayment;
 
   @override
   void initState() {
@@ -123,7 +127,11 @@ class _TransactionFormScreenState
     }
   }
 
-  TxnKind get _k => widget.kind;
+  TxnKind get _k => switch (widget.kind) {
+        TxnKind.labourPayment || TxnKind.labourCredit =>
+          _labourPaid ? TxnKind.labourPayment : TxnKind.labourCredit,
+        final k => k,
+      };
   bool get _isMaterialBuy => _k == TxnKind.materialBuy;
   bool get _isWalletTransfer => _k == TxnKind.walletTransfer;
   bool get _isPersonalDraw => _k == TxnKind.personalDraw;
@@ -276,10 +284,12 @@ class _TransactionFormScreenState
           }
         case TxnKind.materialCounter:
           throw StateError(
-              'Use Material Buy with the counter-purchase toggle.');
+              'Use Material Buy with the Cash box ticked.');
         case TxnKind.labourPayment:
-          final fullDesc =
-              buildLabourMemo(labourType: _labourTypeName, description: desc);
+          final fullDesc = buildLabourMemo(
+              labourType: _labourTypeName,
+              workers: int.tryParse(_workerCountCtrl.text.trim()),
+              description: desc);
           if (widget.editingTxnId != null) {
             final drAcct = _existingDrAccountId == Accounts.supplierPayables.id
                 ? Accounts.supplierPayables
@@ -566,6 +576,17 @@ class _TransactionFormScreenState
     return lines.join('\n');
   }
 
+  Future<void> _quickAddSupplier(bool labour) async {
+    final p = await quickAddSupplier(context, ref,
+        labour ? SupplierCategory.labor : SupplierCategory.material);
+    if (p != null && mounted) setState(() => _supplierId = p.id);
+  }
+
+  Future<void> _quickAddWallet() async {
+    final w = await quickAddWallet(context, ref);
+    if (w != null && mounted) setState(() => _cashLike = w);
+  }
+
   @override
   Widget build(BuildContext context) {
     final projects = ref.watch(activeProjectsProvider);
@@ -576,7 +597,7 @@ class _TransactionFormScreenState
 
     final titleText = widget.editingTxnId != null
         ? 'Edit ${_k.label}'
-        : _k.label;
+        : (_isLabourTxn ? 'Labour' : _k.label);
 
     return Scaffold(
       appBar: AppBar(title: Text(titleText)),
@@ -589,7 +610,10 @@ class _TransactionFormScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _RoutingSummary(kind: _k),
+              _RoutingSummary(
+                  kind: _isMaterialBuy && _counterPurchase
+                      ? TxnKind.materialCounter
+                      : _k),
               const SizedBox(height: 16),
 
               // ── Entry Date (Backdating) ──────────────────────────────────
@@ -685,31 +709,6 @@ class _TransactionFormScreenState
                   },
                 ),
                 const SizedBox(height: 12),
-                // Counter-purchase toggle — paid from cash/bank, no
-                // supplier credit.
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: SwitchListTile(
-                    title: const Text('Counter purchase'),
-                    subtitle: const Text(
-                        'Paid on the spot from cash or bank — no supplier credit'),
-                    value: _counterPurchase,
-                    onChanged: (v) => setState(() {
-                      _counterPurchase = v;
-                      if (v) {
-                        // Clear the supplier so leftover state doesn't
-                        // leak into the post.
-                        _supplierId = null;
-                      } else {
-                        // And clear the cash-like account when switching
-                        // back to credit, otherwise stale state confuses
-                        // _save().
-                        _cashLike = null;
-                      }
-                    }),
-                  ),
-                ),
-                const SizedBox(height: 12),
               ],
 
               // ── Labour type ───────────────────────────────────────────────
@@ -729,8 +728,8 @@ class _TransactionFormScreenState
                 const SizedBox(height: 12),
               ],
 
-              // ── Worker count (labour on credit only) ──────────────────────
-              if (_isLabourCredit) ...[
+              // ── Worker count (labour) ─────────────────────────────────────
+              if (_isLabourTxn) ...[
                 TextFormField(
                   controller: _workerCountCtrl,
                   keyboardType: TextInputType.number,
@@ -738,7 +737,7 @@ class _TransactionFormScreenState
                     FilteringTextInputFormatter.digitsOnly,
                   ],
                   decoration: const InputDecoration(
-                    labelText: 'Number of Workers',
+                    labelText: 'Number of Workers (optional)',
                     helperText:
                         'How many labourers showed up for this period',
                   ),
@@ -831,34 +830,61 @@ class _TransactionFormScreenState
                           .toList(),
                       _ => list,
                     };
-                    if (filtered.isEmpty) {
-                      return Text(
-                        isLabourPick
-                            ? 'No labour providers. Add one in Suppliers.'
-                            : 'No material suppliers. Add one in Suppliers.',
-                        style: TextStyle(
-                            color: Theme.of(context).colorScheme.error),
-                      );
-                    }
                     if (_supplierId != null &&
                         !filtered.any((s) => s.id == _supplierId)) {
                       _supplierId = null;
                     }
-                    return SearchableDropdown<String>(
-                      value: _supplierId,
-                      items: filtered.map((s) => s.id).toList(),
-                      labelOf: (id) =>
-                          filtered.firstWhere((s) => s.id == id).name,
-                      searchOf: (id) =>
-                          filtered.firstWhere((s) => s.id == id).phone ?? '',
-                      labelText:
-                          isLabourPick ? 'Labour Provider *' : 'Material Supplier *',
-                      hintText: 'Search by name or phone…',
-                      onChanged: (v) => setState(() => _supplierId = v),
-                      validator: (v) =>
-                          v == null ? 'Select a supplier' : null,
+                    return WithQuickAdd(
+                      tooltip: isLabourPick
+                          ? 'New labour provider'
+                          : 'New supplier',
+                      onAdd: () => _quickAddSupplier(isLabourPick),
+                      child: SearchableDropdown<String>(
+                        value: _supplierId,
+                        items: filtered.map((s) => s.id).toList(),
+                        labelOf: (id) =>
+                            filtered.firstWhere((s) => s.id == id).name,
+                        searchOf: (id) =>
+                            filtered.firstWhere((s) => s.id == id).phone ??
+                            '',
+                        labelText: isLabourPick
+                            ? 'Labour Provider *'
+                            : 'Material Supplier *',
+                        hintText: filtered.isEmpty
+                            ? 'None yet — add with +'
+                            : 'Search by name or phone…',
+                        onChanged: (v) => setState(() => _supplierId = v),
+                        validator: (v) =>
+                            v == null ? 'Select a supplier' : null,
+                      ),
                     );
                   },
+                ),
+              ],
+
+              if (_isMaterialBuy || _isLabourTxn) ...[
+                const SizedBox(height: 12),
+                _CashBox(
+                  value: _isMaterialBuy ? _counterPurchase : _labourPaid,
+                  enabled: _isMaterialBuy || widget.editingTxnId == null,
+                  creditText: _isMaterialBuy
+                      ? 'On credit — owed to the supplier'
+                      : 'On credit — wages owed to the worker',
+                  cashText: _isMaterialBuy
+                      ? 'Paid in cash at the counter — no supplier credit'
+                      : 'Paid now — clears any wages already owed first',
+                  onChanged: (v) => setState(() {
+                    if (_isMaterialBuy) {
+                      _counterPurchase = v;
+                      // Counter purchases have no supplier.
+                      if (v) _supplierId = null;
+                    } else {
+                      _labourPaid = v;
+                    }
+                    // Back on credit: drop the wallet so stale state can't
+                    // leak into _save().
+                    if (!v) _cashLike = null;
+                  }),
                 ),
               ],
 
@@ -867,24 +893,29 @@ class _TransactionFormScreenState
                 AsyncView<List<Account>>(
                   value: cashLike,
                   data: (accounts) {
-                    if (accounts.isEmpty) {
-                      return const Text(
-                          'No banks/wallets defined. Add one from Settings.');
+                    if (_cashLike != null &&
+                        !accounts.any((a) => a.id == _cashLike!.id)) {
+                      _cashLike = null;
                     }
-                    _cashLike ??= accounts.first;
-                    return SearchableDropdown<Account>(
-                      value: _cashLike,
-                      items: accounts,
-                      labelOf: (a) => a.name,
-                      labelText: switch (_k) {
-                        TxnKind.receiveFromProject => 'Receive Into',
-                        TxnKind.serviceFee => 'Receive Into',
-                        TxnKind.walletTransfer => 'From Wallet',
-                        _ => 'Pay From',
-                      },
-                      hintText: 'Search wallets…',
-                      onChanged: (v) =>
-                          setState(() => _cashLike = v ?? _cashLike),
+                    _cashLike ??= accounts.firstOrNull;
+                    return WithQuickAdd(
+                      tooltip: 'New wallet / bank',
+                      onAdd: _quickAddWallet,
+                      child: SearchableDropdown<Account>(
+                        value: _cashLike,
+                        items: accounts,
+                        labelOf: (a) => a.name,
+                        labelText: switch (_k) {
+                          TxnKind.receiveFromProject => 'Receive Into',
+                          TxnKind.serviceFee => 'Receive Into',
+                          TxnKind.walletTransfer => 'From Wallet',
+                          _ => 'Pay From',
+                        },
+                        hintText: 'Search wallets…',
+                        onChanged: (v) =>
+                            setState(() => _cashLike = v ?? _cashLike),
+                        validator: (v) => v == null ? 'Pick a wallet' : null,
+                      ),
                     );
                   },
                 ),
@@ -1062,7 +1093,13 @@ class _MaterialTypePicker extends ConsumerWidget {
       error: (e, _) => Text('Could not load material types: $e'),
       data: (types) {
         if (types.isEmpty) {
-          return _ManageRow(empty: true, isLabour: false);
+          return _EmptyTypes(
+            isLabour: false,
+            onAdd: () async {
+              final name = await quickAddMaterialType(context, ref);
+              if (name != null) onChanged(name);
+            },
+          );
         }
         final selected =
             types.any((t) => t.name == current) ? current : types.first.name;
@@ -1087,13 +1124,12 @@ class _MaterialTypePicker extends ConsumerWidget {
             ),
             const SizedBox(width: 8),
             IconButton.filledTonal(
-              tooltip: 'Manage material types',
-              icon: const Icon(Icons.tune),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => const MaterialTypesScreen()),
-              ),
+              tooltip: 'New material',
+              icon: const Icon(Icons.add),
+              onPressed: () async {
+                final name = await quickAddMaterialType(context, ref);
+                if (name != null) onChanged(name);
+              },
             ),
           ],
         );
@@ -1104,7 +1140,7 @@ class _MaterialTypePicker extends ConsumerWidget {
 
 /// Dropdown of every labour category from `labour_types`, with a
 /// detail card showing skill description and default daily rate.
-class _LabourTypePicker extends StatelessWidget {
+class _LabourTypePicker extends ConsumerWidget {
   const _LabourTypePicker({
     required this.current,
     required this.labourTypes,
@@ -1115,14 +1151,21 @@ class _LabourTypePicker extends StatelessWidget {
   final AsyncValue<List<LabourTypeDef>> labourTypes;
   final void Function(String? name, LabourTypeDef? type) onChanged;
 
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    final name = await quickAddLabourType(context, ref);
+    if (name == null) return;
+    final types = await ref.read(labourTypesProvider.future);
+    onChanged(name, types.firstWhereOrNull((t) => t.name == name));
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return labourTypes.when(
       loading: () => const LinearProgressIndicator(),
       error: (e, _) => Text('Could not load labour types: $e'),
       data: (types) {
         if (types.isEmpty) {
-          return _ManageRow(empty: true, isLabour: true);
+          return _EmptyTypes(isLabour: true, onAdd: () => _add(context, ref));
         }
         final selType =
             types.firstWhereOrNull((t) => t.name == current);
@@ -1146,13 +1189,9 @@ class _LabourTypePicker extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
-                  tooltip: 'Manage labour types',
-                  icon: const Icon(Icons.tune),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const LabourTypesScreen()),
-                  ),
+                  tooltip: 'New labour type',
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _add(context, ref),
                 ),
               ],
             ),
@@ -1197,25 +1236,21 @@ class _LabourTypePicker extends StatelessWidget {
   }
 }
 
-class _ManageRow extends StatelessWidget {
-  const _ManageRow({this.empty = false, required this.isLabour});
-  final bool empty;
+class _EmptyTypes extends StatelessWidget {
+  const _EmptyTypes({required this.isLabour, required this.onAdd});
   final bool isLabour;
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
     final typeLabel = isLabour ? 'labour' : 'material';
-    final message = empty
-        ? 'No $typeLabel types defined. Add one to continue.'
-        : 'Manage your $typeLabel categories.';
-
-    // Column layout ensures the message always has full width and is never
-    // squeezed into a narrow column that causes per-character line breaks.
+    // Column layout keeps the message full-width so it never wraps
+    // character by character.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          message,
+          'No $typeLabel types yet.',
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
         const SizedBox(height: 8),
@@ -1224,17 +1259,42 @@ class _ManageRow extends StatelessWidget {
           child: FilledButton.icon(
             icon: const Icon(Icons.add),
             label: Text('Add $typeLabel type'),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => isLabour
-                    ? const LabourTypesScreen()
-                    : const MaterialTypesScreen(),
-              ),
-            ),
+            onPressed: onAdd,
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Cash" checkbox shared by Material Buy and Labour. Unticked = on credit
+/// (the default); ticking it reveals the wallet picker below.
+class _CashBox extends StatelessWidget {
+  const _CashBox({
+    required this.value,
+    required this.enabled,
+    required this.creditText,
+    required this.cashText,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final bool enabled;
+  final String creditText;
+  final String cashText;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: CheckboxListTile(
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text('Cash'),
+        subtitle: Text(value ? cashText : creditText),
+        value: value,
+        onChanged: enabled ? (v) => onChanged(v ?? false) : null,
+      ),
     );
   }
 }

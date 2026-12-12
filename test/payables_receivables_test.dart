@@ -54,7 +54,6 @@ void main() {
     final supplier2 = await entityRepo.createSupplier(name: 'Steel Traders', phone: '03009876543');
     final project1 = await entityRepo.createProject(
       name: 'Villa Construction',
-      model: ProjectModel.withMaterial,
       whatsapp: '03112223334',
     );
     final counter1 = await entityRepo.createCounterEntity(

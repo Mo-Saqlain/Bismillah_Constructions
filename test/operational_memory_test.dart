@@ -37,10 +37,9 @@ Future<String> _supplier(String name) async =>
     (await _entityRepo.createSupplier(name: name)).id;
 
 Future<String> _project(String name,
-    {ProjectModel model = ProjectModel.withMaterial, double? budget}) async {
+    {double? budget}) async {
   final p = await _entityRepo.createProject(
     name: name,
-    model: model,
     budget: budget,
   );
   return p.id;
@@ -286,7 +285,7 @@ void main() {
       expect(snap.projectedFinalProfit, closeTo(-500000, 0.01));
     });
 
-    test('customerDeposit equals received − spent under PoC', () async {
+    test('advance and profit are both received − spent', () async {
       final sId = await _supplier('Steelco');
       final pId = await _project('Prepaid', budget: 1000000);
 
@@ -298,9 +297,8 @@ void main() {
 
       final snap = await _ledgerRepo.projectSnapshot(pId);
       expect(snap.customerDeposit, closeTo(400000, 0.01),
-          reason: 'received 500k − spent 100k = 400k cash trapped');
-      // Realized profit so far must be zero under cost-recovery PoC.
-      expect(snap.realizedProfit, closeTo(0, 0.01));
+          reason: 'received 500k − spent 100k = 400k in hand');
+      expect(snap.realizedProfit, closeTo(400000, 0.01));
     });
   });
 }

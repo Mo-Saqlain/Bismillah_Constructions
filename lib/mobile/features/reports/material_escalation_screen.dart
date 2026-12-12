@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/theme.dart';
 import 'package:bismillah_constructions/shared/core/whatsapp.dart';
@@ -12,7 +11,7 @@ import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
 
 /// Screen to calculate and report Inflation & Material Price Escalation claims
-/// per project for "With-Material" contracts.
+/// per project.
 class MaterialEscalationScreen extends ConsumerStatefulWidget {
   const MaterialEscalationScreen({super.key, this.initialProject});
   final Project? initialProject;
@@ -44,23 +43,21 @@ class _MaterialEscalationScreenState
       body: AsyncView<List<Project>>(
         value: projectsAsync,
         data: (projects) {
-          final withMaterialProjects = projects
-              .where((p) => p.model == ProjectModel.withMaterial)
-              .toList();
+          final projectList = projects;
 
-          if (withMaterialProjects.isEmpty) {
+          if (projectList.isEmpty) {
             return const Center(
               child: Padding(
                 padding: EdgeInsets.all(24),
                 child: Text(
-                  'No "With-Material" projects found. Price escalation is tracked for With-Material projects.',
+                  'No projects found.',
                   textAlign: TextAlign.center,
                 ),
               ),
             );
           }
 
-          _selectedProject ??= withMaterialProjects.first;
+          _selectedProject ??= projectList.first;
           final currentProject = _selectedProject!;
 
           final summaryAsync = ref.watch(projectEscalationProvider((
@@ -74,7 +71,7 @@ class _MaterialEscalationScreenState
               // Project Picker
               SearchableDropdown<Project>(
                 value: currentProject,
-                items: withMaterialProjects,
+                items: projectList,
                 labelOf: (p) => p.name,
                 labelText: 'Select Project',
                 hintText: 'Search projects…',

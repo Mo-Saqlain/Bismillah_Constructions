@@ -34,7 +34,6 @@ void main() {
   test('Backdated transaction records correct custom createdAt timestamp', () async {
     final project = await entityRepo.createProject(
       name: 'Old Plaza',
-      model: ProjectModel.withMaterial,
       budget: 1000000,
     );
     final supplier = await entityRepo.createSupplier(name: 'Past Cement');
@@ -60,7 +59,6 @@ void main() {
   test('Backdated supplier advance payment before bill settles payable in aging', () async {
     final project = await entityRepo.createProject(
       name: 'Skyline Plaza',
-      model: ProjectModel.withMaterial,
       budget: 1000000,
     );
     final supplier = await entityRepo.createSupplier(name: 'Apex Steel');
@@ -95,7 +93,6 @@ void main() {
   test('Backdated transaction moves project opening balance to precede it', () async {
     final project = await entityRepo.createProject(
       name: 'Sunrise Residency',
-      model: ProjectModel.withMaterial,
       budget: 2000000,
     );
 
@@ -156,7 +153,6 @@ void main() {
     );
     final project = await entityRepo.createProject(
       name: 'Wallet backdate',
-      model: ProjectModel.withMaterial,
       budget: 100000,
     );
     await ledgerRepo.postReceiveFromProject(
@@ -197,7 +193,6 @@ void main() {
       () async {
     final project = await entityRepo.createProject(
       name: 'Audit time',
-      model: ProjectModel.withMaterial,
       budget: 1000,
     );
     final before = DateTime.now().toUtc().subtract(const Duration(seconds: 1));
@@ -217,7 +212,6 @@ void main() {
   test('Editing without a date keeps the original transaction date', () async {
     final project = await entityRepo.createProject(
       name: 'Edit date',
-      model: ProjectModel.withMaterial,
       budget: 1000,
     );
     final original = DateTime.utc(2026, 3, 10, 12);

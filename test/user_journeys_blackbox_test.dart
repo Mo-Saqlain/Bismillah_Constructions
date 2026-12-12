@@ -42,27 +42,22 @@ void main() {
   tearDown(() async => _db.close());
 
   // ─────────────────────────────────────────────────────────────────────
-  //  Journey 1: Profitable With-Material project from start to close
+  //  Journey 1: Project from first payment to fully paid
   // ─────────────────────────────────────────────────────────────────────
 
-  test('Journey: profitable WM job from quote to archive', () async {
-    // Day 1: client signs for 1.5M, pays 1M up front.
+  test('Journey: profit is received − spent at every step', () async {
     final p = await _entity.createProject(
       name: 'Bahria Site',
-      model: ProjectModel.withMaterial,
       clientName: 'Mr. Khan',
       budget: 1500000,
     );
     await _ledger.postReceiveFromProject(
         amount: 1000000, projectId: p.id, receivedInto: Accounts.cash);
 
-    // Right after receiving — PoC says no fake profit.
     var income = await _ledger.incomeFigures();
-    expect(income.netProfit, 0, reason: 'no costs yet → no profit');
-    expect(income.wmDeposit, 1000000,
-        reason: 'received money sits as deposit until earned');
+    expect(income.revenue, 1000000);
+    expect(income.netProfit, 1000000);
 
-    // Day 5-30: incurs costs over time.
     final steel = await _entity.createSupplier(name: 'Steelco');
     final workers = await _entity.createSupplier(name: 'Daily Workers');
     await _ledger.postMaterialBuy(
@@ -70,22 +65,15 @@ void main() {
     await _ledger.postLabourCredit(
         amount: 200000, projectId: p.id, supplierId: workers.id);
 
-    // Mid-project — costs being recognized as costs are incurred.
     income = await _ledger.incomeFigures();
     expect(income.matCosts, 600000);
     expect(income.labCosts, 200000);
-    expect(income.wmRevenue, 800000,
-        reason: 'PoC: revenue tracks 800K of incurred costs');
-    expect(income.wmDeposit, 200000,
-        reason: '1M received − 800K earned = 200K still a deposit');
-    expect(income.netProfit, 0,
-        reason: 'cost-recovery: zero profit recognized in-progress');
+    expect(income.netProfit, 200000);
+    expect(await _ledger.creditBalance(Accounts.supplierPayables.id), 800000,
+        reason: 'both suppliers are still owed (payables)');
 
-    // Day 45: client pays the remaining 500K.
     await _ledger.postReceiveFromProject(
         amount: 500000, projectId: p.id, receivedInto: Accounts.cash);
-
-    // Day 60: settle every supplier.
     await _ledger.postSupplierPay(
         amount: 600000,
         supplierId: steel.id,
@@ -97,31 +85,20 @@ void main() {
         paidFrom: Accounts.cash,
         projectId: p.id);
 
-    // Cash position: 1M + 500K received − 800K paid out = 700K
-    final cash = await _ledger.accountBalance(Accounts.cash.id);
-    expect(cash, 700000);
-
-    // Day 60: archive. Budget = 1.5M and received = 1.5M → archive succeeds.
-    await _entity.archiveProject(p.id);
-    final closed = await _entity.project(p.id);
-    expect(closed!.archived, true);
-
-    // Post-close P&L: full 1.5M revenue recognized, 800K costs → 700K profit.
+    expect(await _ledger.accountBalance(Accounts.cash.id), 700000);
     income = await _ledger.incomeFigures();
-    expect(income.wmRevenue, 1500000);
-    expect(income.netProfit, 700000,
-        reason: 'profit = revenue 1.5M − costs 800K');
-    expect(income.wmDeposit, 0);
+    expect(income.revenue, 1500000);
+    expect(income.netProfit, 700000);
+    expect(await _ledger.creditBalance(Accounts.supplierPayables.id), 0);
   });
 
   // ─────────────────────────────────────────────────────────────────────
-  //  Journey 2: Project goes over budget — loss provision triggers
+  //  Journey 2: Project goes over budget — warning only
   // ─────────────────────────────────────────────────────────────────────
 
-  test('Journey: cost overrun books loss provision before close', () async {
+  test('Journey: cost overrun flags the project at risk', () async {
     final p = await _entity.createProject(
       name: 'Tight Margin Site',
-      model: ProjectModel.withMaterial,
       budget: 100000,
     );
     final s = await _entity.createSupplier(name: 'Cementry');
@@ -131,91 +108,9 @@ void main() {
         amount: 130000, projectId: p.id, supplierId: s.id);
 
     final income = await _ledger.incomeFigures();
-    expect(income.lossProvision, 30000,
-        reason: 'costs exceeded budget by 30K — must be booked now');
     expect(income.projectsAtRisk.length, 1);
     expect(income.projectsAtRisk.first.isOverBudget, true);
-    // Net = 100K revenue (PoC capped at received since costs > received) −
-    //       130K costs − 30K loss provision = -60K loss
-    expect(income.netProfit, lessThan(0));
-  });
-
-  // ─────────────────────────────────────────────────────────────────────
-  //  Journey 3: Underpaid project — archive flow with budget resize
-  // ─────────────────────────────────────────────────────────────────────
-
-  test('Journey: customer pays less, user resizes budget to close', () async {
-    final p = await _entity.createProject(
-      name: 'Half-paid Site',
-      model: ProjectModel.withMaterial,
-      budget: 1000000,
-    );
-    final s = await _entity.createSupplier(name: 'Vendor');
-    await _ledger.postReceiveFromProject(
-        amount: 600000, projectId: p.id, receivedInto: Accounts.cash);
-    await _ledger.postMaterialBuy(
-        amount: 400000, projectId: p.id, supplierId: s.id);
-    await _ledger.postSupplierPay(
-        amount: 400000,
-        supplierId: s.id,
-        paidFrom: Accounts.cash,
-        projectId: p.id);
-
-    // Try to archive — should fail with budget mismatch (received < budget).
-    Object? err;
-    try {
-      await _entity.archiveProject(p.id);
-    } catch (e) {
-      err = e;
-    }
-    expect(err, isA<ProjectBudgetMismatchException>());
-
-    // User taps "Set budget to received" in the dialog.
-    final mm = err as ProjectBudgetMismatchException;
-    await _entity.updateProjectFields(p.id, budget: mm.received);
-    await _entity.archiveProject(p.id);
-
-    final closed = await _entity.project(p.id);
-    expect(closed!.archived, true);
-    expect(closed.budget, 600000);
-
-    // Post-close: 600K revenue − 400K costs = 200K profit.
-    final income = await _ledger.incomeFigures();
-    expect(income.netProfit, 200000);
-  });
-
-  // ─────────────────────────────────────────────────────────────────────
-  //  Journey 4: Customer overpays — archive succeeds, deposit owed back
-  // ─────────────────────────────────────────────────────────────────────
-
-  test('Journey: customer overpays, archive proceeds, deposit liability stays',
-      () async {
-    final p = await _entity.createProject(
-      name: 'Overpaid Site',
-      model: ProjectModel.withMaterial,
-      budget: 500000,
-    );
-    final s = await _entity.createSupplier(name: 'Vendor');
-    await _ledger.postReceiveFromProject(
-        amount: 700000, projectId: p.id, receivedInto: Accounts.cash);
-    await _ledger.postMaterialBuy(
-        amount: 300000, projectId: p.id, supplierId: s.id);
-    await _ledger.postSupplierPay(
-        amount: 300000,
-        supplierId: s.id,
-        paidFrom: Accounts.cash,
-        projectId: p.id);
-
-    // Archive with overpayment is allowed — the excess is a deposit owed back.
-    await _entity.archiveProject(p.id);
-    final closed = await _entity.project(p.id);
-    expect(closed!.archived, true);
-
-    final income = await _ledger.incomeFigures();
-    expect(income.wmDeposit, 200000,
-        reason: '700K received − 500K budget = 200K refund-able');
-    expect(income.wmRevenue, 500000,
-        reason: 'revenue capped at contract value');
+    expect(income.netProfit, -30000);
   });
 
   // ─────────────────────────────────────────────────────────────────────
@@ -226,7 +121,6 @@ void main() {
       () async {
     final p = await _entity.createProject(
       name: 'Labour Test',
-      model: ProjectModel.withMaterial,
     );
     final w = await _entity.createSupplier(name: 'Mason');
 
@@ -260,11 +154,9 @@ void main() {
       () async {
     final p1 = await _entity.createProject(
       name: 'Site 1',
-      model: ProjectModel.withMaterial,
     );
     final p2 = await _entity.createProject(
       name: 'Site 2',
-      model: ProjectModel.withMaterial,
     );
     final shared = await _entity.createSupplier(name: 'Shared Vendor');
 
@@ -294,7 +186,6 @@ void main() {
       () async {
     final p = await _entity.createProject(
       name: 'Site',
-      model: ProjectModel.withMaterial,
     );
     final s = await _entity.createSupplier(name: 'Vendor');
 
@@ -327,7 +218,6 @@ void main() {
     final bank = await _entity.createBank(name: 'HBL');
     final p = await _entity.createProject(
       name: 'Site',
-      model: ProjectModel.withMaterial,
     );
     final s = await _entity.createSupplier(name: 'Vendor');
 
@@ -365,7 +255,6 @@ void main() {
   test('Journey: single-day spend yields realistic burn rate', () async {
     final p = await _entity.createProject(
       name: 'Site',
-      model: ProjectModel.withMaterial,
     );
     final s = await _entity.createSupplier(name: 'Vendor');
 
@@ -387,7 +276,6 @@ void main() {
   test('Journey: project receivables shrink as customer pays', () async {
     final p = await _entity.createProject(
       name: 'Aging Test',
-      model: ProjectModel.withMaterial,
     );
     final s = await _entity.createSupplier(name: 'Vendor');
 

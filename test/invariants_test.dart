@@ -41,16 +41,11 @@ Future<String> _supplier(String name) async {
 }
 
 Future<String> _project(String name,
-    {ProjectModel model = ProjectModel.withMaterial,
-    String? clientName,
-    double? budget,
-    double? serviceFeePercent}) async {
+    {String? clientName, double? budget}) async {
   final pr = await _entityRepo.createProject(
     name: name,
-    model: model,
     clientName: clientName,
     budget: budget,
-    serviceFeePercent: serviceFeePercent,
   );
   return pr.id;
 }
@@ -83,7 +78,7 @@ void main() {
         reason: 'sum(debit) − sum(credit) must equal 0');
   });
 
-  test('Profit Formula (With-Material): inflow − outflow = 3000', () async {
+  test('Profit Formula: inflow − outflow = 3000', () async {
     final sId = await _supplier('Steelco');
     final pId = await _project('Site A', clientName: 'Acme');
 
@@ -100,25 +95,6 @@ void main() {
     expect(rev, 10000);
     expect(outflow, 7000);
     expect(rev - outflow, 3000);
-  });
-
-  test('Profit Formula (Labour-Rate): outflow × 10% = 1000', () async {
-    final sId = await _supplier('Workforce');
-    final pId = await _project('Labour Site',
-        model: ProjectModel.labourRate,
-        clientName: 'Acme',
-        serviceFeePercent: 10);
-
-    await _ledgerRepo.postLabourPayment(
-        amount: 10000,
-        projectId: pId,
-        supplierId: sId,
-        paidFrom: Accounts.cash);
-
-    final outflow = await _ledgerRepo.projectOutflow(pId);
-    final fee = outflow * 0.10;
-    expect(outflow, 10000);
-    expect(fee, 1000);
   });
 
   test('Net Liquidity: Liquid_Cash − Payables = 3000', () async {
@@ -139,100 +115,6 @@ void main() {
     expect(liquid, 5000);
     expect(payables, 2000);
     expect(liquid - payables, 3000);
-  });
-
-  // -------------------------------------------------------------------
-  // Reconciliation gate
-  // -------------------------------------------------------------------
-
-  test('Reconciliation Gate: With-Material with open payables blocks archive',
-      () async {
-    final sId = await _supplier('Steelco');
-    final pId = await _project('Site A');
-
-    // 2,000 of supplier payables, none paid → blocks archive.
-    await _ledgerRepo.postMaterialBuy(
-        amount: 2000, projectId: pId, supplierId: sId);
-
-    expect(
-      () => _entityRepo.archiveProject(pId),
-      throwsA(isA<ReconciliationException>()),
-    );
-
-    final still = await _entityRepo.project(pId);
-    expect(still!.archived, false);
-  });
-
-  test('Reconciliation Gate: With-Material archives once payables are settled',
-      () async {
-    final sId = await _supplier('Steelco');
-    final pId = await _project('Site A');
-
-    await _ledgerRepo.postMaterialBuy(
-        amount: 2000, projectId: pId, supplierId: sId);
-    // Settle the payable from cash.
-    await _ledgerRepo.postSupplierPay(
-        amount: 2000,
-        supplierId: sId,
-        paidFrom: Accounts.cash,
-        projectId: pId);
-
-    await _entityRepo.archiveProject(pId);
-    final after = await _entityRepo.project(pId);
-    expect(after!.archived, true);
-  });
-
-  test('Labour-Rate Gate: open ledger blocks archive (pass-through model)',
-      () async {
-    // LR is pass-through — customer money is a deposit, not income.
-    // Posting just a labour cost without revenue leaves the ledger
-    // unbalanced (cost > revenue) so archive must be blocked.
-    final sId = await _supplier('Workforce');
-    final pId = await _project('Labour Site',
-        model: ProjectModel.labourRate,
-        clientName: 'Acme',
-        serviceFeePercent: 10);
-
-    await _ledgerRepo.postLabourPayment(
-        amount: 1000,
-        projectId: pId,
-        supplierId: sId,
-        paidFrom: Accounts.cash);
-
-    expect(
-      () => _entityRepo.archiveProject(pId),
-      throwsA(isA<LabourRateUnsettledException>()),
-    );
-    final after = await _entityRepo.project(pId);
-    expect(after!.archived, false,
-        reason: 'LR archive blocked while customer money is unsettled');
-  });
-
-  test('Labour-Rate Gate: balanced ledger allows archive', () async {
-    // Customer prepays exactly what's needed, fee is reclassified, no
-    // residual to settle → archive succeeds.
-    final sId = await _supplier('Workforce');
-    final pId = await _project('Labour Site',
-        model: ProjectModel.labourRate,
-        clientName: 'Acme',
-        serviceFeePercent: 10);
-
-    // Customer prepays 1100 (1000 cost + 100 fee).
-    await _ledgerRepo.postReceiveFromProject(
-        amount: 1100, projectId: pId, receivedInto: Accounts.cash);
-    await _ledgerRepo.postLabourPayment(
-        amount: 1000,
-        projectId: pId,
-        supplierId: sId,
-        paidFrom: Accounts.cash);
-    // Service-fee reclassification: Dr Project Revenue 100 / Cr Service
-    // Fee Income 100. Project ledger now nets to zero.
-    await _ledgerRepo.postProjectServiceFee(
-        projectId: pId, amount: 100);
-
-    await _entityRepo.archiveProject(pId);
-    final after = await _entityRepo.project(pId);
-    expect(after!.archived, true);
   });
 
   // -------------------------------------------------------------------

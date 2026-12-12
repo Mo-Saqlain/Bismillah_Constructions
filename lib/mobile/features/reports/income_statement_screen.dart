@@ -25,7 +25,7 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
   DateTime? _from;
   DateTime? _to;
 
-  /// Bundles the headline PoC P&L from [LedgerRepository.incomeFigures]
+  /// Bundles the headline P&L from [LedgerRepository.incomeFigures]
   /// with the two breakdowns (material by type, labour by supplier) plus
   /// a supplier name lookup so the screen can render real names instead
   /// of UUIDs.
@@ -119,7 +119,6 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
               final totalIncome = f.totalIncome;
               final totalCosts = f.totalCosts;
               final net = f.netProfit;
-              final totalDeposit = f.totalDeposit;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -139,12 +138,11 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // ── Income ──────────────────────────────────────
-                          if (f.wmRevenue > 0)
-                            _row(
-                              context,
-                              'Contract Revenue (With-Material)',
-                              f.wmRevenue,
-                            ),
+                          _row(
+                            context,
+                            'Received from Projects',
+                            f.revenue,
+                          ),
                           if (f.serviceFees > 0)
                             _row(context, 'Service Fees', f.serviceFees),
                           _row(
@@ -193,13 +191,6 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                           ),
                           if (f.personalDraw > 0)
                             _row(context, 'Personal Draw', -f.personalDraw),
-                          if (f.lossProvision > 0)
-                            _row(
-                              context,
-                              'Loss Provision (over-budget jobs)',
-                              -f.lossProvision,
-                              color: BalanceColors.negative(context),
-                            ),
                           _row(context, 'Total Costs', -totalCosts, bold: true),
                           const Divider(),
                           _row(
@@ -209,40 +200,6 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                             bold: true,
                             color: BalanceColors.signed(context, net),
                           ),
-                          // ── Customer Deposits (informational) ───────────
-                          if (totalDeposit > 0) ...[
-                            const SizedBox(height: 12),
-                            const Divider(),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Text(
-                                'Customer Deposits (owed back)',
-                                style: Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(color: Colors.orange.shade700),
-                              ),
-                            ),
-                            if (f.lrDeposit > 0)
-                              _row(
-                                context,
-                                '  Labour-Rate projects',
-                                -f.lrDeposit,
-                                color: Colors.orange.shade700,
-                              ),
-                            if (f.wmDeposit > 0)
-                              _row(
-                                context,
-                                '  Unearned (With-Material)',
-                                -f.wmDeposit,
-                                color: Colors.orange.shade700,
-                              ),
-                            _row(
-                              context,
-                              '  Total deposits owed',
-                              -totalDeposit,
-                              bold: true,
-                              color: Colors.orange.shade700,
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -265,13 +222,11 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                             await PdfGenerator.previewIncomeStatement(
                               IncomeStatementData(
                                 projectName: name,
-                                wmRevenue: f.wmRevenue,
+                                revenue: f.revenue,
                                 serviceFees: f.serviceFees,
                                 materialCosts: f.matCosts,
                                 labourCosts: f.labCosts,
                                 personalDraw: f.personalDraw,
-                                lrDeposit: f.lrDeposit,
-                                wmDeposit: f.wmDeposit,
                                 generatedAt: DateTime.now(),
                                 period: formatPeriod(_from, _to),
                               ),
@@ -300,11 +255,10 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                                 ['Project:', name],
                                 ['Period:', formatPeriod(_from, _to)],
                                 ['', ''],
-                                if (f.wmRevenue > 0)
-                                  [
-                                    'Contract Revenue (With-Material)',
-                                    f.wmRevenue.toStringAsFixed(2),
-                                  ],
+                                [
+                                  'Received from Projects',
+                                  f.revenue.toStringAsFixed(2),
+                                ],
                                 if (f.serviceFees > 0)
                                   [
                                     'Service Fees',
@@ -352,25 +306,6 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
                                   (-totalCosts).toStringAsFixed(2),
                                 ],
                                 ['Net Profit / (Loss)', net.toStringAsFixed(2)],
-                                if (f.lrDeposit + f.wmDeposit > 0) ...[
-                                  ['', ''],
-                                  ['-- Customer Deposits (owed back) --', ''],
-                                  if (f.lrDeposit > 0)
-                                    [
-                                      '  Labour-Rate projects',
-                                      (-f.lrDeposit).toStringAsFixed(2),
-                                    ],
-                                  if (f.wmDeposit > 0)
-                                    [
-                                      '  Over-budget (With-Material)',
-                                      (-f.wmDeposit).toStringAsFixed(2),
-                                    ],
-                                  [
-                                    '  Total deposits owed',
-                                    (-(f.lrDeposit + f.wmDeposit))
-                                        .toStringAsFixed(2),
-                                  ],
-                                ],
                               ],
                             );
                             await CsvExport.share(
@@ -439,7 +374,7 @@ class _IncomeStatementScreenState extends ConsumerState<IncomeStatementScreen> {
   }
 }
 
-/// Bundle that pairs the canonical PoC P&L from [IncomeFigures] with the
+/// Bundle that pairs the canonical P&L from [IncomeFigures] with the
 /// finer-grained breakdowns the Income Statement screen renders as
 /// indented sub-rows.
 class _DetailedFigures {

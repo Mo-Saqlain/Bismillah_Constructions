@@ -728,7 +728,8 @@ class LedgerRepository {
     }
   }
 
-  /// Service fee for Labour-Rate model (spec section 2 / interim fees).
+  /// Legacy service-fee receipt (old Labour-Rate model). Not offered for new
+  /// transactions; kept so existing rows can still be edited.
   Future<String> postServiceFee({
     required double amount,
     required String projectId,
@@ -1437,69 +1438,38 @@ class LedgerRepository {
   }
 
   /// Single source of truth for revenue / cost figures used by both the
-  /// Income Statement and the dashboard's Net Profit. Implements
-  /// **Percentage-of-Completion (cost-recovery variant)** so a project
-  /// payment received before the matching costs are incurred does **not**
-  /// inflate profit — it sits as a customer-deposit liability instead.
+  /// Income Statement and the dashboard's Net Profit.
   ///
-  /// Recognition rules:
-  ///   * **With-Material, in-progress** (not archived):
-  ///       revenue_recognized = min(received, costs_to_date)
-  ///       deposit_owed       = max(received - costs_to_date, 0)
-  ///     i.e. cost-recovery — zero gross profit recognized until the project
-  ///     is closed. This is conservative and avoids "fake profit" from
-  ///     advance payments.
-  ///   * **With-Material, closed** (archived): the contract is delivered,
-  ///     so revenue = min(received, budget); any received over budget is a
-  ///     deposit owed back to the customer.
-  ///   * **Loss provision** (GAAP/IFRS rule): if costs exceed budget on any
-  ///     project (active or closed), the excess is recognized **immediately**
-  ///     as a separate cost line. Future losses must be booked the moment
-  ///     they become probable, not deferred.
-  ///   * **Labour-Rate**: unchanged — service fees are the only earned
-  ///     income; everything else received sits as a deposit.
+  /// Every project is treated the same (there is no With-Material /
+  /// Labour-Rate split and no project close): revenue is simply the money
+  /// received from projects, and profit is that minus material, labour and
+  /// owner draws. What a project still owes us shows up as a receivable
+  /// (FIFO, see [agingProjectReceivables]); what we owe suppliers is a
+  /// payable — neither is folded into P&L.
   ///
-  /// Returns [IncomeFigures] including a list of projects flagged as
-  /// at-risk (costs ≥ 80% of budget) so the UI can render loss warnings.
+  /// Also returns projects whose spend is ≥ 80% of budget so the UI can
+  /// warn about them. The budget is a planning figure only.
   Future<IncomeFigures> incomeFigures({
     DateTime? from,
     DateTime? to,
     String? projectId,
-    DateTime? closeAsOf,
   }) async {
-    // ── Load projects in scope ────────────────────────────────────────────
     final projWhere = projectId != null ? 'WHERE id = ?' : '';
     final projArgs = projectId != null ? <Object>[projectId] : <Object>[];
     final projRows = await _db.rawQuery(
-      'SELECT id, name, model, budget, is_archived, archived_at '
-      'FROM projects $projWhere',
+      'SELECT id, name, budget FROM projects $projWhere',
       projArgs,
     );
 
-    double wmRevenue = 0;
-    double wmDeposit = 0;
+    double revenue = 0;
     double matCosts = 0;
     double labCosts = 0;
-    double lossProvision = 0;
-    double lrDeposit = 0;
     final atRisk = <ProjectAtRisk>[];
 
     for (final r in projRows) {
       final pid = r['id'] as String;
       final pname = (r['name'] as String?) ?? '';
-      final pmodel = (r['model'] as String?) ?? '';
       final budget = (r['budget'] as num?)?.toDouble() ?? 0;
-      // Time-aware close check: when `closeAsOf` is supplied (used by
-      // Monthly P&L Trend cumulative snapshots), treat the project as
-      // closed only if it was archived on or before that moment. Without
-      // it, fall back to the live `is_archived` flag — which is what
-      // every other caller wants.
-      final archivedAt = (r['archived_at'] as String?) != null
-          ? DateTime.parse(r['archived_at'] as String)
-          : null;
-      final closed = closeAsOf != null
-          ? (archivedAt != null && !archivedAt.isAfter(closeAsOf))
-          : ((r['is_archived'] as int?) ?? 0) == 1;
 
       final received = await creditBalance(Accounts.projectRevenue.id,
           projectId: pid, from: from, to: to);
@@ -1509,43 +1479,10 @@ class LedgerRepository {
           projectId: pid, from: from, to: to);
       final costs = mat + lab;
 
+      revenue += received;
       matCosts += mat;
       labCosts += lab;
 
-      // Match the enum's db getter (which returns `name`) — `withMaterial`,
-      // not `with_material`. Earlier the wrong identifier here caused the
-      // WM branch to silently never run, surfacing as zero revenue and zero
-      // deposit on the dashboard / income statement.
-      if (pmodel == ProjectModel.withMaterial.db) {
-        if (closed) {
-          // Project complete → recognize full contract.
-          if (budget > 0 && received > budget) {
-            wmRevenue += budget;
-            wmDeposit += received - budget;
-          } else {
-            wmRevenue += received;
-          }
-        } else {
-          // PoC cost-recovery: only recognize revenue matched by costs.
-          final recognized = received < costs ? received : costs;
-          wmRevenue += recognized;
-          if (received > recognized) wmDeposit += received - recognized;
-        }
-      } else {
-        // Labour-Rate — existing logic: residual after service-fee
-        // reclassification and customer-funded costs is deposit owed back.
-        final net = received - costs;
-        if (net > 0) lrDeposit += net;
-      }
-
-      // Loss provision — applies to every project model. If we've spent
-      // more on this job than the budget allows, the excess is a loss
-      // already in the bag, recognized immediately per FASB/IFRS.
-      if (budget > 0 && costs > budget) {
-        lossProvision += costs - budget;
-      }
-
-      // At-risk flag for the dashboard warning panel.
       if (budget > 0 && costs > 0) {
         final pct = costs / budget * 100;
         if (pct >= 80) {
@@ -1561,8 +1498,9 @@ class LedgerRepository {
       }
     }
 
-    // Service fees are project-tagged, but the existing code summed them
-    // globally when no project filter was active. Match that behaviour.
+    // Legacy: service-fee income rows from the old Labour-Rate model. Any
+    // fee reclassified out of Project Revenue lands here, so total income
+    // is unchanged by it.
     final serviceFees = await creditBalance(Accounts.serviceFeeIncome.id,
         projectId: projectId, from: from, to: to);
 
@@ -1570,21 +1508,17 @@ class LedgerRepository {
         ? await accountBalance(Accounts.personalDraw.id, from: from, to: to)
         : 0.0;
 
-    // Sort at-risk projects by severity (over-budget first, then by % consumed).
     atRisk.sort((a, b) {
       if (a.isOverBudget != b.isOverBudget) return a.isOverBudget ? -1 : 1;
       return b.pctConsumed.compareTo(a.pctConsumed);
     });
 
     return IncomeFigures(
-      wmRevenue: wmRevenue,
+      revenue: revenue,
       serviceFees: serviceFees,
       matCosts: matCosts,
       labCosts: labCosts,
       personalDraw: personalDraw,
-      lrDeposit: lrDeposit,
-      wmDeposit: wmDeposit,
-      lossProvision: lossProvision,
       projectsAtRisk: atRisk,
     );
   }
@@ -1786,39 +1720,6 @@ class LedgerRepository {
     );
   }
 
-  /// Same numbers `archiveProject`'s gate checks, exposed publicly so the
-  /// reconciliation screen can render the "what's still wrong" message
-  /// without duplicating the SQL.
-  Future<({double supplierPayables, double ledgerNet, double serviceFeeBooked})>
-      projectArchiveStatus(String projectId) async {
-    Future<double> sum(String column, String accountId) async {
-      final rows = await _db.rawQuery(
-        'SELECT COALESCE(SUM($column),0) AS s FROM journal_entries '
-        'WHERE account_id = ? AND project_id = ? AND is_deleted = 0',
-        [accountId, projectId],
-      );
-      return ((rows.first['s'] as num?) ?? 0).toDouble();
-    }
-
-    final supplierPaid = await sum('debit', Accounts.supplierPayables.id);
-    final supplierCredits = await sum('credit', Accounts.supplierPayables.id);
-    final supplierPayables = supplierCredits - supplierPaid;
-
-    final materialDr = await sum('debit', Accounts.materialCosts.id);
-    final labourDr = await sum('debit', Accounts.labourCosts.id);
-    final revenueCr = await sum('credit', Accounts.projectRevenue.id);
-    final feeCr = await sum('credit', Accounts.serviceFeeIncome.id);
-    final ledgerNet = (materialDr + labourDr) - (revenueCr + feeCr);
-
-    return (
-      supplierPayables: supplierPayables,
-      ledgerNet: ledgerNet,
-      // The screen uses serviceFeeBooked to know whether the
-      // labour-rate fee reclassification has already been posted.
-      serviceFeeBooked: feeCr,
-    );
-  }
-
   /// Total project outflow = material costs + labour costs for project.
   Future<double> projectOutflow(String projectId) async {
     final mat =
@@ -1988,7 +1889,7 @@ class LedgerRepository {
         .toList();
   }
 
-  /// One-screen aggregate for the Site Snapshot + Closure Assistant.
+  /// One-screen aggregate for the Site Snapshot.
   ///
   /// Everything here is derived from existing ledger queries — this method
   /// just bundles them so the UI doesn't have to fire half a dozen async
@@ -1997,7 +1898,7 @@ class LedgerRepository {
   ///
   /// `expectedRemainingCost` and `expectedRemainingReceivable` come from
   /// the project row itself (caller-provided budget + received deltas);
-  /// the snapshot adds them in so the projected close P&L is meaningful
+  /// the snapshot adds them in so the projected final P&L is meaningful
   /// for projects that aren't done yet.
   Future<ProjectSnapshot> projectSnapshot(String projectId) async {
     final received =
@@ -2019,22 +1920,17 @@ class LedgerRepository {
 
     // Pull the project's budget for the over/under math.
     final projRows = await _db.rawQuery(
-      'SELECT budget, model, completion_percent FROM projects WHERE id = ? LIMIT 1',
+      'SELECT budget, completion_percent FROM projects WHERE id = ? LIMIT 1',
       [projectId],
     );
     final budget = projRows.isEmpty
         ? 0.0
         : ((projRows.first['budget'] as num?)?.toDouble() ?? 0.0);
-    final model = projRows.isEmpty
-        ? null
-        : projRows.first['model'] as String?;
     final completionPercent = projRows.isEmpty
         ? 0
         : ((projRows.first['completion_percent'] as num?)?.toInt() ?? 0);
 
-    // Customer deposit = money received that hasn't been earned yet under
-    // PoC. For With-Material that's `max(received − spent, 0)`; for LR
-    // it's the residual after costs.
+    // Advance = money received beyond what has been spent so far.
     final customerDeposit = (received - spent).clamp(0.0, double.infinity);
 
     // Forecast remaining cost using the completion% slider — when the
@@ -2059,23 +1955,17 @@ class LedgerRepository {
       double.infinity,
     );
 
-    // Realized profit so far — for closed projects this is the actual
-    // bottom line; for active projects it's a snapshot showing how much
-    // recognized revenue exceeds spend (cost-recovery PoC means this is
-    // typically 0 mid-project for WM, and ~serviceFee for LR).
-    final realizedProfit = (received - spent) - customerDeposit;
+    // Profit so far — same basis as incomeFigures (received − spent).
+    final realizedProfit = received - spent;
 
-    // Final-profit forecast = budget − projected total cost − any
-    // already-recognized service fee bundled into received. For WM the
-    // expression simplifies to `budget − (spent + projectedRemainingCost)`,
-    // showing whether the contract is heading for a loss.
+    // Final-profit forecast: budget − projected total cost, showing whether
+    // the job is heading for a loss.
     final projectedFinalCost = spent + projectedRemainingCost;
     final projectedFinalProfit =
         budget > 0 ? budget - projectedFinalCost : received - projectedFinalCost;
 
     return ProjectSnapshot(
       projectId: projectId,
-      model: model,
       budget: budget,
       received: received,
       spent: spent,
@@ -2090,65 +1980,6 @@ class LedgerRepository {
       projectedReceivable: projectedReceivable,
       projectedCashGap: projectedCashGap,
       projectedFinalProfit: projectedFinalProfit,
-    );
-  }
-
-  /// Closing snapshot for a Labour-Rate project.
-  ///
-  /// In the labour-rate model the contractor is a pass-through:
-  ///   * `customerPaid`  — total `Project Revenue` credits (cash from
-  ///     customer over the life of the project).
-  ///   * `totalSpent`    — total Material + Labour cost debits (what we
-  ///     spent on the customer's behalf).
-  ///   * `serviceFee`    — `totalSpent × feePercent / 100`, the contractor's
-  ///     earnings on this job.
-  ///   * `netToSettle`   — `(customerPaid − serviceFee) − totalSpent`.
-  ///       positive → refund customer the surplus
-  ///       negative → customer owes us the deficit (already includes fee)
-  /// The service fee is either a percentage of spend or a flat amount,
-  /// decided by [feeType] — see [Project.serviceFeeOn], which this mirrors.
-  Future<LabourRateClose> labourRateCloseSummary(
-    String projectId, {
-    ServiceFeeType feeType = ServiceFeeType.percent,
-    double feePercent = 0,
-    double feeAmount = 0,
-  }) async {
-    final customerPaid =
-        await sumCredits(Accounts.projectRevenue.id, projectId: projectId);
-    final totalSpent = await projectOutflow(projectId);
-    final serviceFee = feeType == ServiceFeeType.fixed
-        ? feeAmount
-        : totalSpent * feePercent / 100;
-    final customerFundsAvail = customerPaid - serviceFee;
-    final netToSettle = customerFundsAvail - totalSpent;
-    return LabourRateClose(
-      customerPaid: customerPaid,
-      totalSpent: totalSpent,
-      feeType: feeType,
-      feePercent: feePercent,
-      serviceFee: serviceFee,
-      netToSettle: netToSettle,
-    );
-  }
-
-  /// Posts the labour-rate service fee at project close as a non-cash
-  /// reclassification: Dr Project Revenue / Cr Service Fee Income, both
-  /// tagged with `projectId`. Cash position is unaffected — the fee just
-  /// re-buckets a slice of recognized customer revenue into the
-  /// contractor's own income line so the Income Statement separates
-  /// "money handled for the customer" from "earnings".
-  Future<String> postProjectServiceFee({
-    required String projectId,
-    required double amount,
-    String? description,
-  }) {
-    _assertNonEmpty(projectId, 'projectId');
-    return _post(
-      debitAccount: Accounts.projectRevenue,
-      creditAccount: Accounts.serviceFeeIncome,
-      amount: amount,
-      projectId: projectId,
-      description: description ?? 'Service fee on project close',
     );
   }
 
@@ -2502,19 +2333,12 @@ class LedgerRepository {
     return out;
   }
 
-  /// Per-month recognized P&L for the last [monthsBack] months, oldest →
-  /// newest. Recognition basis matches the Income Statement (cost-recovery
-  /// PoC for With-Material, service fees for Labour-Rate).
+  /// Per-month P&L for the last [monthsBack] months, oldest → newest. Same
+  /// basis as the Income Statement (received − spent).
   ///
-  /// Implementation note: each month's bucket is the **delta** of two
-  /// cumulative [incomeFigures] snapshots taken at the month-end
-  /// boundaries. A naive per-month window doesn't work for PoC: the
-  /// in-progress `min(received, costs)` rule only converges when applied
-  /// to lifetime cumulative totals, so window-only buckets would
-  /// systematically under-recognize revenue mid-project (most months show
-  /// only costs, then a one-time revenue spike at close). The cumulative
-  /// snapshot also passes `closeAsOf = monthEnd` so projects archived
-  /// later don't retroactively rewrite earlier months as "closed".
+  /// Each month's bucket is the delta of two cumulative [incomeFigures]
+  /// snapshots at the month-end boundaries, so it always reconciles with
+  /// the lifetime Income Statement.
   Future<List<MonthlyIncome>> monthlyIncome({int monthsBack = 12}) async {
     final now = DateTime.now().toUtc();
     final monthStarts = <DateTime>[];
@@ -2526,7 +2350,7 @@ class LedgerRepository {
       final mEnd = DateTime.utc(mStart.year, mStart.month + 1, 1)
           .subtract(const Duration(days: 1));
       monthStarts.add(mStart);
-      snapshots.add(await incomeFigures(to: mEnd, closeAsOf: mEnd));
+      snapshots.add(await incomeFigures(to: mEnd));
     }
     final out = <MonthlyIncome>[];
     double prevIncome = 0, prevMat = 0, prevLab = 0, prevDraw = 0;
@@ -2536,8 +2360,7 @@ class LedgerRepository {
     if (monthStarts.isNotEmpty) {
       final baselineEnd =
           monthStarts.first.subtract(const Duration(days: 1));
-      final baseline =
-          await incomeFigures(to: baselineEnd, closeAsOf: baselineEnd);
+      final baseline = await incomeFigures(to: baselineEnd);
       prevIncome = baseline.totalIncome;
       prevMat = baseline.matCosts;
       prevLab = baseline.labCosts;

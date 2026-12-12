@@ -35,7 +35,6 @@ void main() {
   test('Editing material buy updates ledger, supplier balance, and inventory rate', () async {
     final project = await entityRepo.createProject(
       name: 'Alpha Tower',
-      model: ProjectModel.withMaterial,
       budget: 5000000,
     );
     final supplier = await entityRepo.createSupplier(name: 'Best Cement Co');
@@ -111,7 +110,6 @@ void main() {
   test('Editing labour credit updates worker balance and project cost', () async {
     final project = await entityRepo.createProject(
       name: 'Beta Plaza',
-      model: ProjectModel.labourRate,
     );
     final worker = await entityRepo.createSupplier(
       name: 'Master Ali',

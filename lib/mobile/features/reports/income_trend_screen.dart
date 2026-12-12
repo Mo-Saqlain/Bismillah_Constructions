@@ -11,9 +11,8 @@ import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
 
 /// Monthly P&L Trend — recognized income, costs and net profit per month
-/// for the last 12 months. Same recognition basis as the Income Statement
-/// (cost-recovery PoC for With-Material projects, service fees for
-/// Labour-Rate). Rendered as a line chart over a breakdown table.
+/// for the last 12 months. Same basis as the Income Statement (received −
+/// spent). Rendered as a line chart over a breakdown table.
 class IncomeTrendScreen extends ConsumerWidget {
   const IncomeTrendScreen({super.key});
 
@@ -58,12 +57,8 @@ class IncomeTrendScreen extends ConsumerWidget {
               _BreakdownTable(rows: rows),
               const SizedBox(height: 12),
               Text(
-                'Income is recognized revenue (cost-recovery for With-Material '
-                'projects, full contract on close) plus service fees earned. '
-                'Costs include material, labour and owner draws. The '
-                'forward-looking loss provision shown on the Income Statement '
-                'is excluded here — it is a point-in-time figure, not a '
-                'monthly flow.',
+                'Income is money received from projects. Costs include '
+                'material, labour and owner draws.',
                 style: Theme.of(context).textTheme.bodySmall,
                 textAlign: TextAlign.center,
               ),

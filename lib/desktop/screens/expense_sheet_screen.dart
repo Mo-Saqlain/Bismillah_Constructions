@@ -15,6 +15,7 @@ import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
 import 'package:bismillah_constructions/shared/data/services/expense_sheet_service.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
+import 'package:bismillah_constructions/mobile/features/common/quick_add.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
 
 enum ExpenseSheetKind { material, labour }
@@ -22,10 +23,14 @@ enum ExpenseSheetKind { material, labour }
 /// Spreadsheet-style entry for one project: pick the project and date once,
 /// then one row per purchase / wage line, all saved together.
 ///
-/// Material rows: Counter ticked = paid on the spot from the row's wallet
-/// (no supplier); unticked = bought on credit from the supplier.
-/// Labour rows: Paid ticked = Labour Payment from the wallet (settles wages
-/// already owed first); unticked = Labour on Credit.
+/// Every row starts **on credit**. Ticking its Cash box means paid now, and
+/// only then does the wallet picker appear:
+///   * Material: Cash = counter purchase from the wallet (no supplier);
+///     unticked = bought on credit from the supplier.
+///   * Labour: Cash = Labour Payment from the wallet (settles wages already
+///     owed first); unticked = Labour on Credit.
+/// Supplier, material / labour type and wallet can each be quick-added
+/// from their cell with the "+" button.
 ///
 /// A blank row is always kept at the bottom (like an Access "new record"
 /// row) and blank rows are ignored on save.
@@ -96,18 +101,17 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   bool get _isMaterial => widget.kind == ExpenseSheetKind.material;
 
   /// Below this the grid scrolls sideways rather than crushing its columns.
-  static const double _minGridWidth = 1080;
+  static const double _minGridWidth = 1180;
   static const double _gap = 6;
 
   List<_Col> get _cols => [
         const _Col('#', width: 34, center: true),
         _Col(_isMaterial ? 'Supplier' : 'Labour Provider', flex: 6),
-        const _Col('Memo', flex: 6),
         _Col(_isMaterial ? 'Material' : 'Labour Type', flex: 5),
         _Col(_isMaterial ? 'Qty' : 'Workers', flex: 2),
-        _Col(_isMaterial ? 'Counter' : 'Paid', width: 70, center: true),
-        const _Col('Wallet', flex: 4),
-        const _Col('Amount', flex: 4),
+        const _Col('Amount', flex: 3),
+        const _Col('Payment', flex: 6),
+        const _Col('Memo', flex: 5),
         const _Col('', width: 40),
       ];
 
@@ -292,6 +296,43 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     if (ok == true && mounted) _removeRows(List.of(_rows));
   }
 
+  // ── Quick add ─────────────────────────────────────────────────────────
+
+  Future<void> _addSupplier(_SheetRow r) async {
+    final p = await quickAddSupplier(context, ref,
+        _isMaterial ? SupplierCategory.material : SupplierCategory.labor);
+    if (p == null || !mounted) return;
+    setState(() {
+      r.supplierId = p.id;
+      _ensureTrailingBlank();
+    });
+  }
+
+  Future<void> _addItemType(_SheetRow r) async {
+    final name = _isMaterial
+        ? await quickAddMaterialType(context, ref)
+        : await quickAddLabourType(context, ref);
+    if (name == null || !mounted) return;
+    setState(() {
+      r.item = name;
+      _ensureTrailingBlank();
+    });
+  }
+
+  Future<void> _addWallet(_SheetRow r) async {
+    final w = await quickAddWallet(context, ref);
+    if (w == null || !mounted) return;
+    setState(() => r.wallet = w);
+  }
+
+  Widget _withAdd(Widget field, String tooltip, VoidCallback? onAdd) =>
+      WithQuickAdd(
+        compact: true,
+        tooltip: tooltip,
+        onAdd: _saving ? null : onAdd,
+        child: field,
+      );
+
   // ── Layout ────────────────────────────────────────────────────────────
 
   Widget _gridRow(List<Widget> cells, {CrossAxisAlignment align = CrossAxisAlignment.start}) {
@@ -446,7 +487,20 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
               ),
             ),
           ),
-          const Spacer(flex: 2),
+          const SizedBox(width: 16),
+          Expanded(
+            flex: 2,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Rows are on credit unless you tick Cash — then pick the '
+                'wallet it was paid from. Use + to add a missing '
+                '${_isMaterial ? 'supplier, material' : 'provider, labour type'}'
+                ' or wallet.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -471,6 +525,19 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
         align: CrossAxisAlignment.center,
       ),
     );
+  }
+
+  void _setPaid(_SheetRow r, bool paid, List<Account> wallets) {
+    setState(() {
+      r.paid = paid;
+      if (paid) {
+        r.wallet ??= wallets.firstOrNull;
+        if (_isMaterial) r.supplierId = null;
+      } else {
+        r.wallet = null;
+      }
+      _ensureTrailingBlank();
+    });
   }
 
   Widget _rowView(
@@ -502,7 +569,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       labelOf: (id) => parties.firstWhere((p) => p.id == id).name,
       searchOf: (id) => parties.firstWhere((p) => p.id == id).phone ?? '',
       labelText: '',
-      hintText: supplierDisabled ? 'Counter (none)' : 'Search…',
+      hintText: supplierDisabled ? 'Counter — no supplier' : 'Search…',
       enabled: !supplierDisabled,
       onChanged: (v) => setState(() {
         r.supplierId = v;
@@ -524,7 +591,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
         items: types.map((t) => t.name).toList(),
         labelOf: (n) => n,
         labelText: '',
-        hintText: types.isEmpty ? 'Add in Manage' : 'Search…',
+        hintText: types.isEmpty ? 'Add with +' : 'Search…',
         onChanged: (v) => setState(() {
           r.item = v;
           _ensureTrailingBlank();
@@ -569,36 +636,65 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       },
     );
 
-    final paidCell = Center(
-      child: Tooltip(
-        message: _isMaterial
-            ? 'Counter purchase: paid now from the wallet, no supplier credit'
-            : 'Paid now from the wallet (unticked = owed on credit)',
-        child: Checkbox(
-          value: r.paid,
-          onChanged: (v) => setState(() {
-            r.paid = v ?? false;
-            if (r.paid) {
-              r.wallet ??= wallets.firstOrNull;
-              if (_isMaterial) r.supplierId = null;
-            } else {
-              r.wallet = null;
-            }
-            _ensureTrailingBlank();
-          }),
-        ),
+    final walletPicker = _withAdd(
+      SearchableDropdown<Account>(
+        value: r.wallet,
+        items: wallets,
+        labelOf: (a) => a.name,
+        labelText: '',
+        hintText: 'Paid from…',
+        onChanged: (v) => setState(() => r.wallet = v),
+        validator: (v) => req(r.paid && v == null, 'Pick wallet'),
+      ),
+      'New wallet / bank',
+      () => _addWallet(r),
+    );
+
+    final onCredit = Container(
+      height: 40,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        'On credit',
+        style: TextStyle(
+            color: scheme.onSurfaceVariant, fontStyle: FontStyle.italic),
       ),
     );
 
-    final walletCell = SearchableDropdown<Account>(
-      value: r.wallet,
-      items: wallets,
-      labelOf: (a) => a.name,
-      labelText: '',
-      hintText: r.paid ? 'Pay from…' : 'On credit',
-      enabled: r.paid,
-      onChanged: (v) => setState(() => r.wallet = v),
-      validator: (v) => req(r.paid && v == null, 'Required'),
+    final paymentCell = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tooltip(
+          message: _isMaterial
+              ? 'Cash: counter purchase paid now from a wallet (no supplier). '
+                  'Unticked = bought on credit from the supplier.'
+              : 'Cash: paid now from a wallet. Unticked = wages owed on credit.',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => _setPaid(r, !r.paid, wallets),
+            child: SizedBox(
+              height: 40,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    value: r.paid,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (v) => _setPaid(r, v ?? false, wallets),
+                  ),
+                  const Text('Cash'),
+                  const SizedBox(width: 8),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: r.paid ? walletPicker : onCredit),
+      ],
     );
 
     final amountCell = TextFormField(
@@ -636,13 +732,20 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
 
     return _gridRow([
       number,
-      supplierCell,
-      memoCell,
-      itemCell,
+      _withAdd(
+        supplierCell,
+        _isMaterial ? 'New supplier' : 'New labour provider',
+        supplierDisabled ? null : () => _addSupplier(r),
+      ),
+      _withAdd(
+        itemCell,
+        _isMaterial ? 'New material' : 'New labour type',
+        () => _addItemType(r),
+      ),
       qtyCell,
-      paidCell,
-      walletCell,
       amountCell,
+      paymentCell,
+      memoCell,
       deleteCell,
     ]);
   }
@@ -671,9 +774,9 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _stat('Entries: ', '$count', label, value),
-                _stat(_isMaterial ? 'On credit: ' : 'Owed (credit): ',
+                _stat('On credit: ',
                     fmtMoney(total - paidNow), label, value),
-                _stat(_isMaterial ? 'Counter (paid): ' : 'Paid now: ',
+                _stat('Paid in cash: ',
                     fmtMoney(paidNow), label, value),
                 _stat('Total: ', fmtMoney(total), label,
                     value.copyWith(color: scheme.primary, fontSize: 16)),

@@ -13,15 +13,11 @@ class MonthlyCashFlow {
 /// One month of recognized P&L for the Monthly P&L Trend report.
 ///
 /// Each month is the delta of two cumulative [LedgerRepository.incomeFigures]
-/// snapshots at the month-end boundaries — see [LedgerRepository.monthlyIncome]
-/// for why per-month windows don't work for PoC cost-recovery. The
-/// cumulative loss provision is excluded here: it is a forward-looking
-/// point-in-time figure, not a monthly flow, and would otherwise
-/// double-count if it shifted between months.
+/// snapshots at the month-end boundaries — see [LedgerRepository.monthlyIncome].
 class MonthlyIncome {
   final DateTime month;
 
-  /// Recognized contract revenue + service fees earned in the month.
+  /// Money received from projects (+ any legacy service fees) in the month.
   final double income;
   final double materialCosts;
   final double labourCosts;
@@ -42,44 +38,31 @@ class MonthlyIncome {
 /// Result of [LedgerRepository.incomeFigures]. Single source of truth for
 /// every "what's our P&L?" surface (Income Statement, dashboard Net Profit).
 class IncomeFigures {
-  /// Recognized contract revenue from With-Material projects, computed via
-  /// cost-recovery PoC for active jobs and full contract recognition for
-  /// closed jobs.
-  final double wmRevenue;
+  /// Money received from projects (net Project Revenue credits).
+  final double revenue;
+
+  /// Legacy service-fee income from the old Labour-Rate model.
   final double serviceFees;
   final double matCosts;
   final double labCosts;
   final double personalDraw;
-
-  /// Customer money received but not yet earned — sits as a liability.
-  final double lrDeposit;
-  final double wmDeposit;
-
-  /// Sum of (costs - budget) across every project where costs exceeded
-  /// budget. Recognized as an immediate cost line per FASB/IFRS loss
-  /// provision rules.
-  final double lossProvision;
 
   /// Projects whose cost-to-date is ≥ 80% of budget. Sorted with already-
   /// over-budget jobs first, then by % consumed descending.
   final List<ProjectAtRisk> projectsAtRisk;
 
   const IncomeFigures({
-    required this.wmRevenue,
+    required this.revenue,
     required this.serviceFees,
     required this.matCosts,
     required this.labCosts,
     required this.personalDraw,
-    required this.lrDeposit,
-    required this.wmDeposit,
-    required this.lossProvision,
     required this.projectsAtRisk,
   });
 
-  double get totalIncome => wmRevenue + serviceFees;
-  double get totalCosts => matCosts + labCosts + personalDraw + lossProvision;
+  double get totalIncome => revenue + serviceFees;
+  double get totalCosts => matCosts + labCosts + personalDraw;
   double get netProfit => totalIncome - totalCosts;
-  double get totalDeposit => lrDeposit + wmDeposit;
 }
 
 /// One project's risk snapshot for the dashboard's "Projects at Risk" panel.
@@ -285,46 +268,10 @@ class AgingReport {
   double get grandTotal => total0_30 + total31_60 + total61_90 + total90Plus;
 }
 
-/// Settlement snapshot returned by [LedgerRepository.labourRateCloseSummary].
-///
-/// Sign convention on [netToSettle]:
-///   * Positive → contractor is holding the customer's surplus → refund it.
-///   * Negative → spending overran customer's deposits → customer owes us
-///     this amount (deficit + service fee, packed into one number).
-class LabourRateClose {
-  final double customerPaid;
-  final double totalSpent;
-
-  /// Whether the fee is a percentage of spend or a flat amount — drives how
-  /// the close card labels the fee basis.
-  final ServiceFeeType feeType;
-  final double feePercent;
-  final double serviceFee;
-  final double netToSettle;
-
-  const LabourRateClose({
-    required this.customerPaid,
-    required this.totalSpent,
-    this.feeType = ServiceFeeType.percent,
-    required this.feePercent,
-    required this.serviceFee,
-    required this.netToSettle,
-  });
-
-  /// Amount the contractor has to refund (0 when the customer underpaid).
-  double get refundToCustomer => netToSettle > 0 ? netToSettle : 0;
-
-  /// Amount the customer still owes (0 when overpaid). Already includes
-  /// the service fee in the deficit case.
-  double get customerOwesUs => netToSettle < 0 ? -netToSettle : 0;
-}
-
-/// One-screen aggregate consumed by the Site Snapshot screen and the
-/// Project Closure Assistant. Everything here is derived from the ledger
+/// One-screen aggregate consumed by the Site Snapshot screen. Everything here is derived from the ledger
 /// + the project row — no separate state, no caching.
 class ProjectSnapshot {
   final String projectId;
-  final String? model;
   final double budget;
   final double received;
   final double spent;
@@ -333,10 +280,10 @@ class ProjectSnapshot {
   final double serviceFeeBooked;
   final double supplierPayables;
 
-  /// Money received but not yet earned (PoC cost-recovery).
+  /// Money received beyond what has been spent so far (advance in hand).
   final double customerDeposit;
 
-  /// Profit recognized so far: revenue minus spend minus deposit liability.
+  /// Profit so far: received minus spent.
   final double realizedProfit;
 
   /// Owner-entered manual completion estimate (0..100). 0 means "no
@@ -356,14 +303,13 @@ class ProjectSnapshot {
   /// negative means surplus.
   final double projectedCashGap;
 
-  /// Projected bottom-line profit at close. For WM:
-  /// `budget − (spent + projectedRemainingCost)`. For LR or budget=0
-  /// projects: `received − projected total cost`.
+  /// Projected bottom-line profit at completion:
+  /// `budget − (spent + projectedRemainingCost)`, or with no budget
+  /// `received − projected total cost`.
   final double projectedFinalProfit;
 
   const ProjectSnapshot({
     required this.projectId,
-    required this.model,
     required this.budget,
     required this.received,
     required this.spent,

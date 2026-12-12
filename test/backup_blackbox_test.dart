@@ -196,7 +196,6 @@ void main() {
           await entityRepo.createSupplier(name: 'Round-Trip Vendor');
       final project = await entityRepo.createProject(
           name: 'Round-Trip Site',
-          model: ProjectModel.withMaterial,
           budget: 500000,
         );
       await ledgerRepo.postReceiveFromProject(
@@ -251,7 +250,7 @@ void main() {
       final ledger = LedgerRepository(live);
       final entity = EntityRepository(live);
 
-      final p1 = await entity.createProject(name: 'X', model: ProjectModel.withMaterial);
+      final p1 = await entity.createProject(name: 'X');
       final txn = await ledger.postReceiveFromProject(
           amount: 1000, projectId: p1.id, receivedInto: Accounts.cash);
       await ledger.softDeleteTransaction(txn);
@@ -283,7 +282,7 @@ void main() {
       final ledger = LedgerRepository(live);
 
       final s = await entity.createSupplier(name: 'FK Vendor');
-      final pr = await entity.createProject(name: 'FK Site', model: ProjectModel.withMaterial);
+      final pr = await entity.createProject(name: 'FK Site');
       await ledger.postMaterialBuy(
           amount: 100, projectId: pr.id, supplierId: s.id);
 
@@ -353,7 +352,6 @@ void main() {
       final supplier = await entity.createSupplier(name: 'Vendor');
       final pr = await entity.createProject(
           name: 'Persist Site',
-          model: ProjectModel.withMaterial,
           budget: 1000000);
 
       await ledger.postReceiveFromProject(
@@ -400,7 +398,7 @@ void main() {
       var ledger = LedgerRepository(db);
 
       final s = await entity.createSupplier(name: 'Bulk');
-      final pr = await entity.createProject(name: 'Bulk Site', model: ProjectModel.withMaterial);
+      final pr = await entity.createProject(name: 'Bulk Site');
 
       for (var i = 0; i < 100; i++) {
         await ledger.postMaterialBuy(
@@ -424,7 +422,7 @@ void main() {
       final dbPath = p.join(_tmp.path, 'idempotent.db');
       var db = await _openOnDiskDb(dbPath);
       final entity = EntityRepository(db);
-      await entity.createProject(name: 'Site', model: ProjectModel.withMaterial);
+      await entity.createProject(name: 'Site');
       await db.close();
 
       // First reopen.
@@ -449,13 +447,13 @@ void main() {
       // Build pre-import live DB.
       final livePath = p.join(_tmp.path, 'live.db');
       var live = await _openOnDiskDb(livePath);
-      await EntityRepository(live).createProject(name: 'Pre-Import Site', model: ProjectModel.withMaterial);
+      await EntityRepository(live).createProject(name: 'Pre-Import Site');
       await live.close();
 
       // Build a "backup" with different data to import.
       final backupPath = p.join(_tmp.path, 'backup.db');
       var backup = await _openOnDiskDb(backupPath);
-      await EntityRepository(backup).createProject(name: 'Backup Site', model: ProjectModel.withMaterial);
+      await EntityRepository(backup).createProject(name: 'Backup Site');
       await backup.close();
 
       // ── Simulate importBackup mechanics ──────────────────────────────
@@ -480,13 +478,13 @@ void main() {
     test('Rollback restores pre-import state', () async {
       final livePath = p.join(_tmp.path, 'live.db');
       var live = await _openOnDiskDb(livePath);
-      await EntityRepository(live).createProject(name: 'Original', model: ProjectModel.withMaterial);
+      await EntityRepository(live).createProject(name: 'Original');
       await live.close();
 
       // import: snapshot first, then overwrite
       await File(livePath).copy('$livePath.before_import');
       var backup = await _openOnDiskDb(p.join(_tmp.path, 'b.db'));
-      await EntityRepository(backup).createProject(name: 'Imported', model: ProjectModel.withMaterial);
+      await EntityRepository(backup).createProject(name: 'Imported');
       await backup.close();
       await _atomicCopy(p.join(_tmp.path, 'b.db'), livePath);
 

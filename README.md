@@ -18,40 +18,39 @@ Bismillah records every rupee that moves through a construction
 business and turns those entries into the reports an owner-operator
 actually uses day-to-day.
 
-### Two contract models
+### One kind of project
 
-Pick one per project — the choice changes how revenue and profit are
-recognized.
-
-- **With Material** — you buy the materials and pay labour, customer
-  pays a fixed contract price. Profit = received − costs.
-- **Labour Rate** — you handle labour only and earn a service fee on
-  the work. The fee is **either a percentage of total spend or a fixed
-  rupee amount** (e.g. a flat Rs 500,000 regardless of spend), chosen
-  per project. Customer money is pass-through; the service fee is the
-  only revenue.
+Every project is treated the same — there is no contract-model choice
+and no "close project" step. Profit is simply **money received from the
+project minus material, labour and owner draws**. What a project still
+owes you is a **receivable**; what you owe a supplier is a **payable**.
+A budget is optional and only drives the "Projects at Risk" warning.
 
 ### The transaction picker
 
 Every entry is a balanced double-entry pair. The New Transaction picker
-exposes seven kinds:
+exposes six kinds:
 
-1. **Material Buy** — supplier credit purchase. A **Counter purchase**
-   toggle switches it to a cash buy at a shop (no supplier credit).
-2. **Labour Payment** — smart-settle: if the worker has an outstanding
-   wage credit, the payment clears it first instead of double-booking
-   the cost.
-3. **Labour on Credit** — wages incurred, not yet paid.
-4. **Supplier Payment** — settle an outstanding payable.
-5. **Receive from Project** — money in from the customer.
-6. **Wallet Transfer** — move between your own cash / bank accounts.
-7. **Personal / Owner Draw** — non-construction outflow.
+1. **Material Buy** — on supplier credit by default. Tick **Cash** to
+   record a counter purchase paid from a wallet (no supplier credit).
+2. **Labour** — wages owed (on credit) by default. Tick **Cash** to
+   record a payment from a wallet; it smart-settles: if the worker
+   already has wages owed, the payment clears them first instead of
+   double-booking the cost.
+3. **Supplier Payment** — settle an outstanding payable.
+4. **Receive from Project** — money in from the customer.
+5. **Wallet Transfer** — move between your own cash / bank accounts.
+6. **Personal / Owner Draw** — non-construction outflow.
+
+The wallet picker only appears once **Cash** is ticked. On desktop,
+Material Buy and Labour are multi-row sheets with the same Cash box on
+every row.
 
 Material purchases take an **optional** quantity — when provided it
 powers the Material Price Trend report; when omitted the buy is tracked
-by its memo alone. The Labour-Rate **service fee is not a manual entry**
-— it's configured on the project (percentage or fixed) and posted
-automatically as a reclassification when the project is reconciled/closed.
+by its memo alone. Supplier, material type and wallet can be
+**quick-added** with the "+" next to their picker, without leaving the
+form.
 
 A single supplier can be tagged **Labour**, **Materials**, or **Both** —
 a labour contractor who also supplies material on credit is one party,
@@ -69,31 +68,13 @@ or the project's client for money received. You tap send in WhatsApp
 number; projects have a dedicated WhatsApp field. If the party has no
 number on file the prompt is simply skipped.
 
-### Percentage-of-Completion revenue recognition
+### Simple profit: received − spent
 
-Customer prepayments don't inflate profit. While a With-Material
-project is in progress, revenue is recognized only up to costs
-incurred (`min(received, costs)`); the rest sits as a customer-deposit
-liability. Real profit appears at close. For Labour-Rate projects,
-the service fee is the only earned revenue — everything else is
-pass-through.
-
-### Loss provision (FASB / IFRS)
-
-The moment a project's costs exceed its budget, the overrun is booked
-immediately as a separate cost line on the Income Statement — even if
-the project hasn't closed yet. No hiding losses until reconciliation.
-
-### Asymmetric archive gates
-
-- **With-Material** projects need all supplier payables cleared, and
-  an informational dialog opens if customer-received is below budget
-  so you can decide whether to record the missing payment or edit the
-  budget down.
-- **Labour-Rate** projects need their pass-through ledger to net to
-  zero after service-fee reclassification — refund or collect the
-  residual before archiving. (With a fixed fee, this can mean the
-  customer still owes fee + cost shortfall.)
+The Income Statement, dashboard, Monthly P&L Trend and Project
+Profitability all use one rule: revenue is the money received from
+projects; costs are material, labour and owner draws. There are no
+customer-deposit or loss-provision lines. Going over budget raises a
+warning, not an extra cost.
 
 ### Operational memory
 
@@ -103,11 +84,9 @@ between visits:
 - **Notes** — pinnable free-text notes attached to a project or
   supplier; surface in their detail screens.
 - **Site Snapshot** — one-screen aggregate per project: budget vs
-  spent, customer deposit, supplier payables, projected remaining
+  spent, advance in hand, supplier payables, projected remaining
   cost (driven by an owner-entered completion% slider), projected
   cash gap and projected final profit. Risk band (green/amber/red).
-- **Closure Assistant** — gated walkthrough of what's still wrong
-  before a project can be archived.
 - **Follow-Ups** — recovery / billing reminders with expected date,
   priority, amount estimate; overdue tile on the dashboard.
 
@@ -118,7 +97,7 @@ between visits:
   earmarked for unpaid bills.
 - **Wallets & Banks** grid — Cash plus every user-defined bank /
   wallet tile, tappable into its ledger.
-- **Payables / Receivables** and **Customer Deposits** tiles.
+- **Payables / Receivables** tiles.
 - **Projects at Risk** — projects ≥ 80% of budget, over-budget first.
 - **Overdue Follow-Ups**, **Cash Runway** traffic-light card, and a
   **7-Day Spending** bar chart.
@@ -236,13 +215,12 @@ Appearance · Backup & Export · Cloud Sync (status, last-sync, Sync
 diagnostics, Re-pull everything, Sync now, Tenant ID) · Audit (Activity
 Log, Recent Errors) · Catalogs (Material Types, Labour Types).
 
-### 122 automated tests
+### 161 automated tests
 
 All passing under `flutter test`, driving a real SQLite engine via
 `sqflite_common_ffi` (no mocks); production migrations run on every
 test. Suites: `invariants_test`, `business_logic_test`,
-`service_fee_whatsapp_test` (fixed-vs-% fee + WhatsApp number
-normalization), `backup_blackbox_test`, `project_breakdown_test`,
+`whatsapp_test` (WhatsApp number normalization), `backup_blackbox_test`, `project_breakdown_test`,
 `operational_memory_test`, `cloud_sync_test`, `user_journeys_blackbox_test`,
 `widget_test`.
 

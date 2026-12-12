@@ -50,7 +50,6 @@ void main() {
 
     final p = await _entities.createProject(
       name: 'Window test',
-      model: ProjectModel.withMaterial,
       budget: 1000,
     );
     await _ledger.postReceiveFromProject(
@@ -66,7 +65,6 @@ void main() {
   test('inserted rows carry an ISO-8601 UTC updated_at', () async {
     final p = await _entities.createProject(
       name: 'Format test',
-      model: ProjectModel.withMaterial,
       budget: 1000,
     );
     await _ledger.postReceiveFromProject(

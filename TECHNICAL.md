@@ -74,7 +74,7 @@ multi-device model.
 4. **Repository-layer validation.** `_assertNonEmpty` guards all required
    FK fields (`projectId`, `supplierId`) before any `_post()` call.
 5. **One source of truth for P&L.** `LedgerRepository.incomeFigures()`
-   computes recognized revenue, costs, deposits and loss provision once;
+   computes revenue (received) and costs once;
    the dashboard, Income Statement and BvA all consume it.
 
 ---
@@ -123,7 +123,7 @@ bismillah_constructions/
 │       ├── dashboard/                         # Treasury, runway, daily spend, at-risk
 │       ├── manage/                            # Projects/Suppliers/Banks tile, types screens
 │       ├── transactions/                      # Picker, form, history (date-grouped)
-│       ├── projects/                          # List, reconciliation/archive, site snapshot
+│       ├── projects/                          # List, create/edit, site snapshot
 │       ├── notes/                             # Project + supplier notes panel (v14)
 │       ├── followups/                         # Recovery follow-ups (v14)
 │       ├── reports/                           # All reports + charts
@@ -131,7 +131,7 @@ bismillah_constructions/
 │       └── settings/                          # Theme, backup, sync, audit, errors, types
 └── test/
     ├── invariants_test.dart                   # engine invariants
-    ├── business_logic_test.dart               # PoC, labour-payment, archive gate
+    ├── business_logic_test.dart               # received − spent P&L, labour-payment
     ├── backup_blackbox_test.dart              # backup/restore/persistence
     ├── project_breakdown_test.dart            # per-supplier + per-material roll-ups
     ├── user_journeys_blackbox_test.dart       # end-to-end flows
@@ -185,7 +185,7 @@ stored in `app_settings`.
 
 | Table               | Purpose                                                                 |
 | ------------------- | ----------------------------------------------------------------------- |
-| `projects`          | name, model (`withMaterial`/`labourRate`), status, client_name, site_address, budget, project_manager, service_fee_percent, archival fields |
+| `projects`          | name, client_name, site_address, budget (optional, planning only), project_manager, whatsapp, completion_percent, archival fields. Legacy `model` / `status` / `service_fee_*` columns remain (NOT NULL ones written as constants) but are never read |
 | `suppliers`         | name, phone, category, tax_status, bank_details, archival fields        |
 | `banks`             | user-defined wallets/bank accounts; archival supported                  |
 | `counter_entities`  | external receivables/payables not tracked transactionally               |
@@ -205,7 +205,7 @@ stored in `app_settings`.
 | Asset     | *(bank row id)*      | *(bank name)*         | Each row in the `banks` table is a cash-like account dynamically |
 | Liability | `SUPPLIER_PAY`       | Supplier Payables     | Bills incurred, not yet settled          |
 | Income    | `PROJECT_REV`        | Project Revenue       | Money received from client               |
-| Income    | `SERVICE_FEE`        | Service Fee Income    | Contractor's earned fee (LR projects)    |
+| Income    | `SERVICE_FEE`        | Service Fee Income    | Legacy fee income (old Labour-Rate model) |
 | Expense   | `MATERIAL_COSTS`     | Material Costs        | Raw material purchases                   |
 | Expense   | `LABOUR_COSTS`       | Labour Costs          | Worker wages (cash or accrued)           |
 | Expense   | `PERSONAL_DRAW`      | Personal / Daily Draw | Owner drawings not tied to a project     |
@@ -232,8 +232,7 @@ that source accounts are cash-like where required.
 | `postReceiveFromProject`  | Cash / Bank         | Project Revenue     | Client payment in — project_id required       |
 | `postWalletTransfer`      | Dest wallet         | Src wallet          | Both must be cash-like; src ≠ dest            |
 | `postPersonalDraw`        | Personal Draw       | Cash / Bank         | Owner withdrawal, not linked to a project     |
-| `postServiceFee`          | Cash / Bank         | Service Fee Income  | Interim fee receipt — project_id required     |
-| `postProjectServiceFee`   | Project Revenue     | Service Fee Income  | LR close: reclassifies fee; no cash movement  |
+| `postServiceFee`          | Cash / Bank         | Service Fee Income  | Legacy: only used to edit old fee rows        |
 | `postOpeningBalance`      | Bank / Wallet       | Owner's Equity      | Initial balance for a new account             |
 | `postReversal`            | mirror of original  | mirror              | Offsetting entry; original remains in ledger  |
 
@@ -263,29 +262,20 @@ All financial calculations are SQL aggregates over `journal_entries`
 
 ### 6.1 `incomeFigures()` — single source of truth
 
-`LedgerRepository.incomeFigures({from, to, projectId, closeAsOf})` returns
-the canonical P&L bundle used by both the Income Statement and the
-dashboard's Net Profit. It implements **Percentage-of-Completion
-(cost-recovery variant)**:
+`LedgerRepository.incomeFigures({from, to, projectId})` returns the
+canonical P&L bundle used by the Income Statement, the dashboard's Net
+Profit and the Monthly P&L Trend. Every project is treated the same:
 
-- **With-Material, in-progress** (not archived):
-  `revenue = min(received, costs_to_date)`. Excess sits as a
-  customer-deposit liability.
-- **With-Material, closed** (archived):
-  `revenue = min(received, budget)`. Anything received over budget is a
-  refund-able deposit.
-- **Loss provision** (FASB/IFRS): if `costs > budget` on any project,
-  `costs - budget` is recognized as an immediate cost line.
-- **Labour-Rate**: service fees only as earned income; everything else
-  is a customer-deposit liability.
+- `revenue` = net Project Revenue credits (money received from projects).
+- `serviceFees` = legacy Service Fee Income rows (old Labour-Rate model);
+  a fee reclassified out of Project Revenue lands here, so total income
+  is unchanged.
+- `netProfit = revenue + serviceFees − (matCosts + labCosts + personalDraw)`.
+- No customer deposits, no loss provision, no close-dependent logic.
+  What a project still owes shows as a receivable (FIFO); what we owe
+  suppliers is a payable.
 - **Projects at risk**: every project ≥ 80% of budget is flagged for
   the dashboard warning panel, sorted with over-budget jobs first.
-
-`closeAsOf` is used by [`monthlyIncome`](#65-monthly-pl-trend) to ask
-"was this project closed at *that* moment?" — when supplied, the
-"closed" check compares `archived_at` against the snapshot date instead
-of reading the live `is_archived` flag. Without it, the live flag is
-used (this is what every other caller wants).
 
 ### 6.2 Dashboard snapshot — `accountSummaryProvider`
 
@@ -294,11 +284,11 @@ liquidCash     = Cash + Supervisor Float + Σ(bank balances)
 netLiquidity   = liquidCash − supplierPayables
 netPosition    = counterReceivables − (payables + counterPayables)
 totalNetWorth  = liquidCash + netPosition
-netProfit      = revenue + serviceFee − (matCosts + labCosts + personalDraw + lossProvision)
+netProfit      = revenue + serviceFee − (matCosts + labCosts + personalDraw)
 ```
 
-`AccountSummary` also carries `customerDeposits` and the
-`projectsAtRisk` list straight from `incomeFigures()`.
+`AccountSummary` also carries the `projectsAtRisk` list straight from
+`incomeFigures()`.
 
 ### 6.3 `cashRunwayProvider`
 
@@ -314,11 +304,10 @@ diluted "1700-day runway" artefact.
 ### 6.4 Other statements
 
 - **Balance Sheet** — Net Worth model: `Assets − Liabilities = Net Worth`.
-  No equity plug; cumulative recognized profit appears as a cross-check
+  No equity plug; cumulative profit appears as a cross-check
   memo. Assets include cash, banks, counter receivables, project
   receivables (under-funded projects) and supplier advances; liabilities
-  include supplier payables, counter payables, customer deposits and
-  the loss provision.
+  are supplier payables and counter payables.
 - **Cash Flow** — `monthlyCashFlow(monthsBack=12)` bucketed by operating /
   financing / other.
 - **Aging Analysis** — FIFO open-balance matcher, bucketed
@@ -328,7 +317,8 @@ diluted "1700-day runway" artefact.
 - **Budget vs Actual** — actual spend per material type (from
   `material_inventory`) + labour vs `Project.budget`. Overrun banner
   when `costs > budget`.
-- **Project Profitability** — one row per project: received, spent, net.
+- **Project Profitability** — one row per project: received, spent,
+  net = received − spent.
   Net profit chart with bold zero line.
 - **Wage Register** — labour debits grouped by supplier (worker), with
   payment count and last-paid date.
@@ -344,14 +334,9 @@ diluted "1700-day runway" artefact.
 `LedgerRepository.monthlyIncome(monthsBack=12)` returns one
 `MonthlyIncome` per month, oldest → newest. Each month is the **delta
 of two cumulative `incomeFigures` snapshots** taken at the
-month-end boundaries — a naive per-month window would systematically
-under-recognize PoC revenue because the in-progress
-`min(received, costs)` rule only converges when applied to lifetime
-cumulative totals. Each cumulative snapshot is computed with
-`closeAsOf = monthEnd` so projects archived later don't retroactively
-rewrite earlier months as "closed". A baseline snapshot at the day
-before the window start anchors the deltas so the oldest month
-doesn't absorb every prior-history recognition event.
+month-end boundaries, so the months always reconcile with the lifetime
+Income Statement. A baseline snapshot at the day before the window start
+anchors the deltas so the oldest month doesn't absorb all prior history.
 
 ### 6.6 Charts
 
@@ -574,8 +559,8 @@ everything in the project, matching the no-auth single-operator design.
 
 | File                              | Coverage                                         |
 | --------------------------------- | ------------------------------------------------ |
-| `invariants_test.dart`            | Engine invariants — double-entry, reconciliation, soft delete, aging, audit, banks |
-| `business_logic_test.dart`        | PoC revenue recognition, labour-payment smart settlement, budget-mismatch gate, burn rate active-days, supplier-payable balance, end-to-end regressions |
+| `invariants_test.dart`            | Engine invariants — double-entry, soft delete, aging, audit, banks |
+| `business_logic_test.dart`        | received − spent recognition, labour-payment smart settlement, burn rate active-days, supplier-payable balance, end-to-end regressions |
 | `backup_blackbox_test.dart`       | `validateBackupFile`, atomic copy, backup→restore round-trip, DB persistence, import rollback, corruption handling |
 | `project_breakdown_test.dart`     | Per-supplier + per-material spend roll-ups, project filtering, soft-delete exclusion |
 | `user_journeys_blackbox_test.dart`| Full user flows from project creation to archive |
@@ -616,7 +601,7 @@ flutter analyze --no-fatal-infos              # static analysis
 | v15     | Cloud-sync plumbing: `synced` flag on every domain table, `tenant_id` + `last_pull_at_*` in app_settings, `updated_at` defaults applied across schema |
 | v16     | Removed the Customer entity: dropped `customers` table, dropped `customer_id` column from projects + journal_entries (DROP COLUMN requires SQLite ≥ 3.35; guarded with try/catch). Project is now the only counterparty |
 | v17     | Made `material_inventory.quantity` / `.rate` nullable (table recreated; bump-on-update trigger reinstated) so a material buy can be logged without a quantity. Quantity-less rows carry a null rate and are excluded from the Material Price Trend — their detail lives in the memo |
-| v18     | `service_fee_type` (`'percent'` / `'fixed'`, default `'percent'`) + `service_fee_amount` on projects, so a Labour-Rate service fee can be a flat rupee amount instead of a percentage |
+| v18     | `service_fee_type` (`'percent'` / `'fixed'`, default `'percent'`) + `service_fee_amount` on projects, so a Labour-Rate service fee can be a flat rupee amount instead of a percentage. (The Labour-Rate model was later removed; the columns remain unused.) |
 | v19     | `whatsapp` (client number) on projects, for the post-transaction WhatsApp confirmation. Suppliers reuse their existing `phone` column |
 | v20     | `pending_pull` table — a **local-only** retry buffer (not synced to Supabase) for pulled rows whose FK parent isn't present yet. The pull buffers such orphans; every sync re-attempts them after pulling parents, so a child synced before/without its parent self-heals once the parent arrives |
 | v21     | `app_users` + `access_requests` tables (synced) with bump triggers; default `admin` superuser seeded |

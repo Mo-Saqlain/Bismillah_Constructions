@@ -14,38 +14,31 @@ import 'package:bismillah_constructions/shared/data/repositories/ledger_reposito
 
 class IncomeStatementData {
   final String? projectName;
-  /// Revenue from With-Material projects (capped at budget per project).
-  final double wmRevenue;
-  /// Service fees earned (Labour-Rate close fees + standalone service fees).
+  /// Money received from projects.
+  final double revenue;
+  /// Legacy service-fee income (old Labour-Rate model).
   final double serviceFees;
   final double materialCosts;
   final double labourCosts;
   final double personalDraw;
-  /// Customer deposit owed back from Labour-Rate projects.
-  final double lrDeposit;
-  /// Customer deposit owed back from over-budget With-Material payments.
-  final double wmDeposit;
   final DateTime generatedAt;
   /// Human-readable period label ("All dates", "1 Jan 2025 → 31 Mar 2025").
   final String period;
 
   IncomeStatementData({
     this.projectName,
-    this.wmRevenue = 0,
+    this.revenue = 0,
     this.serviceFees = 0,
     required this.materialCosts,
     required this.labourCosts,
     this.personalDraw = 0,
-    this.lrDeposit = 0,
-    this.wmDeposit = 0,
     required this.generatedAt,
     this.period = 'All dates',
   });
 
-  double get totalIncome => wmRevenue + serviceFees;
+  double get totalIncome => revenue + serviceFees;
   double get totalCosts => materialCosts + labourCosts + personalDraw;
   double get net => totalIncome - totalCosts;
-  double get totalDeposit => lrDeposit + wmDeposit;
 }
 
 class BalanceSheetData {
@@ -59,11 +52,7 @@ class BalanceSheetData {
   final double supplierAdvances;
   final double payables;
   final double counterPayables;
-  /// Project money received but not yet earned — a refundable advance.
-  final double customerDeposits;
-  /// Provision for anticipated losses on over-budget projects.
-  final double lossProvision;
-  /// Cumulative recognized net profit from the P&L — a memo cross-check.
+  /// Cumulative net profit from the P&L — a memo cross-check.
   /// This business holds no contributed owner capital, so net worth is
   /// profit retained in the business.
   final double accumulatedProfit;
@@ -76,8 +65,6 @@ class BalanceSheetData {
     required this.supplierAdvances,
     required this.payables,
     required this.counterPayables,
-    required this.customerDeposits,
-    required this.lossProvision,
     required this.accumulatedProfit,
     required this.generatedAt,
   });
@@ -89,8 +76,7 @@ class BalanceSheetData {
       counterReceivables +
       projectReceivables +
       supplierAdvances;
-  double get liabilities =>
-      payables + counterPayables + customerDeposits + lossProvision;
+  double get liabilities => payables + counterPayables;
   double get netWorth => assets - liabilities;
 }
 
@@ -252,8 +238,7 @@ class PdfGenerator {
                   'Generated ${fmtDateTime(d.generatedAt)}'),
           pw.SizedBox(height: 12),
           // ── Income ──────────────────────────────────────────────────────
-          if (d.wmRevenue > 0)
-            _line('Contract Revenue (With-Material)', d.wmRevenue),
+          _line('Received from Projects', d.revenue),
           if (d.serviceFees > 0)
             _line('Service Fees', d.serviceFees),
           _line('Total Income', d.totalIncome, bold: true),
@@ -269,19 +254,6 @@ class PdfGenerator {
           _line('  Total Costs', d.totalCosts, bold: true),
           pw.Divider(),
           _line('Net Profit / (Loss)', d.net, bold: true),
-          // ── Customer Deposits (informational) ────────────────────────────
-          if (d.totalDeposit > 0) ...[
-            pw.SizedBox(height: 10),
-            pw.Divider(),
-            pw.Text('Customer Deposits (owed back)',
-                style: pw.TextStyle(
-                    fontSize: 11, fontWeight: pw.FontWeight.bold)),
-            if (d.lrDeposit > 0)
-              _line('  Labour-Rate projects', -d.lrDeposit),
-            if (d.wmDeposit > 0)
-              _line('  Over-budget (With-Material)', -d.wmDeposit),
-            _line('  Total deposits owed', -d.totalDeposit, bold: true),
-          ],
         ],
       ),
     ));
@@ -317,10 +289,6 @@ class PdfGenerator {
           _line('  Supplier Payables', d.payables),
           if (d.counterPayables != 0)
             _line('  Counter Payables', d.counterPayables),
-          if (d.customerDeposits != 0)
-            _line('  Customer Advances (unearned)', d.customerDeposits),
-          if (d.lossProvision != 0)
-            _line('  Provision for Project Losses', d.lossProvision),
           _line('Total Liabilities', d.liabilities, bold: true),
           pw.SizedBox(height: 12),
           pw.Divider(),
@@ -332,10 +300,9 @@ class PdfGenerator {
           _line('  Accumulated profit to date (P&L)', d.accumulatedProfit),
           pw.SizedBox(height: 4),
           pw.Text(
-            'This business holds no contributed owner capital — net worth is '
-            'profit retained from completed and in-progress work. Net worth '
-            'and accumulated profit can differ by externally-tracked counter '
-            'receivables/payables and any opening cash entered directly.',
+            'Profit is money received minus money spent. Net worth also '
+            'counts receivables still to collect and payables still to pay, '
+            'plus counter entries and opening balances entered directly.',
             style:
                 const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),

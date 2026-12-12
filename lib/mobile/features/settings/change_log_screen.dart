@@ -474,10 +474,9 @@ Color? _tintFor(ChangeAction action) {
 }
 
 String _projectExtra(ChangeLog c, _LogBundle b) {
-  // For project edits, surface the model + status if we have it on hand.
   final p = b.projects[c.entityId];
   if (p == null) return '';
-  return '${p.model.label} · ${p.status.label}';
+  return p.archived ? 'Archived' : '';
 }
 
 class _TxnSummary {

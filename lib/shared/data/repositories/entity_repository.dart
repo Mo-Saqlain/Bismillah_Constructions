@@ -57,21 +57,15 @@ class EntityRepository {
 
   Future<Project> createProject({
     required String name,
-    required ProjectModel model,
     String? clientName,
     String? siteAddress,
     double? budget,
     String? projectManager,
     String? whatsapp,
-    double? serviceFeePercent,
-    ServiceFeeType serviceFeeType = ServiceFeeType.percent,
-    double? serviceFeeAmount,
   }) async {
     final p = Project(
       id: _uuid.v4(),
       name: name.trim(),
-      model: model,
-      status: ProjectStatus.active,
       createdAt: DateTime.now().toUtc(),
       clientName:
           clientName?.trim().isEmpty == true ? null : clientName?.trim(),
@@ -81,9 +75,6 @@ class EntityRepository {
       projectManager:
           projectManager?.trim().isEmpty == true ? null : projectManager?.trim(),
       whatsapp: whatsapp?.trim().isEmpty == true ? null : whatsapp?.trim(),
-      serviceFeePercent: serviceFeePercent,
-      serviceFeeType: serviceFeeType,
-      serviceFeeAmount: serviceFeeAmount,
     );
     await _db.insert('projects', p.toMap());
     await logChange(
@@ -97,24 +88,15 @@ class EntityRepository {
   Future<void> updateProjectFields(
     String id, {
     String? name,
-    ProjectModel? model,
     String? clientName,
     String? siteAddress,
     double? budget,
     String? projectManager,
     String? whatsapp,
-    double? serviceFeePercent,
-    ServiceFeeType? serviceFeeType,
-    double? serviceFeeAmount,
     int? completionPercent,
   }) async {
     final updates = <String, Object?>{};
     if (name != null) updates['name'] = name.trim();
-    // Model is switchable post-creation (With-Material <-> Labour-Rate).
-    // Recognition is fully derived from the current `model` value at read
-    // time (incomeFigures / the archive gates), so a flip re-derives P&L
-    // with no stored state to migrate. The switch itself is audited below.
-    if (model != null) updates['model'] = model.db;
     if (clientName != null) {
       updates['client_name'] = clientName.trim().isEmpty ? null : clientName.trim();
     }
@@ -129,48 +111,12 @@ class EntityRepository {
     if (whatsapp != null) {
       updates['whatsapp'] = whatsapp.trim().isEmpty ? null : whatsapp.trim();
     }
-    if (serviceFeePercent != null) {
-      updates['service_fee_percent'] = serviceFeePercent;
-    }
-    if (serviceFeeType != null) {
-      updates['service_fee_type'] = serviceFeeType.db;
-    }
-    if (serviceFeeAmount != null) {
-      updates['service_fee_amount'] = serviceFeeAmount;
-    }
     if (completionPercent != null) {
       // Clamp to 0..100; callers can feed a slider's raw value without
       // worrying about overflow.
       updates['completion_percent'] = completionPercent.clamp(0, 100);
     }
     if (updates.isEmpty) return;
-
-    // A model switch is a material reclassification worth auditing; log it
-    // like a supplier edit. Ordinary field edits (name, budget, and the
-    // frequent completion-slider bumps via updateProjectCompletion) stay
-    // unlogged so they don't flood the Activity Log.
-    final before = model == null ? null : await project(id);
-    if (before != null && before.model != model) {
-      final dev = await _deviceId();
-      final now = DateTime.now().toUtc();
-      await _db.transaction((txn) async {
-        await txn
-            .update('projects', updates, where: 'id = ?', whereArgs: [id]);
-        await txn.insert(
-            'change_log',
-            ChangeLog(
-              id: _uuid.v4(),
-              entityType: 'project',
-              entityId: id,
-              action: ChangeAction.edit,
-              originalData: jsonEncode(before.toMap()),
-              newData: jsonEncode(updates),
-              deviceId: dev,
-              timestamp: now,
-            ).toMap());
-      });
-      return;
-    }
     await _db.update('projects', updates, where: 'id = ?', whereArgs: [id]);
   }
 
@@ -179,14 +125,13 @@ class EntityRepository {
   Future<void> updateProjectCompletion(String id, int percent) =>
       updateProjectFields(id, completionPercent: percent);
 
+  /// `activeOnly` is accepted for call-site compatibility but no longer
+  /// filters anything: projects are never closed, so every unarchived
+  /// project is active.
   Future<List<Project>> projects(
       {bool activeOnly = false, bool includeArchived = false}) async {
     final clauses = <String>[];
     final args = <Object>[];
-    if (activeOnly) {
-      clauses.add('status = ?');
-      args.add(ProjectStatus.active.db);
-    }
     if (!includeArchived) {
       clauses.add('is_archived = 0');
     }
@@ -211,162 +156,6 @@ class EntityRepository {
   Future<Project?> project(String id) async {
     final rows = await _db.query('projects', where: 'id = ?', whereArgs: [id]);
     return rows.isEmpty ? null : Project.fromMap(rows.first);
-  }
-
-  Future<void> updateProjectStatus(String id, ProjectStatus status) async {
-    await _db.update('projects', {'status': status.db},
-        where: 'id = ?', whereArgs: [id]);
-  }
-
-  Future<void> updateProjectServiceFee(String id, double? percent) async {
-    await _db.update('projects', {'service_fee_percent': percent},
-        where: 'id = ?', whereArgs: [id]);
-  }
-
-  /// Soft-archive: preserves data, removes from active lists. Logged.
-  ///
-  /// **Gate**: every supplier owed money on this project must be settled
-  /// (`supplierPayables == 0`). The previous design also forced
-  /// `ledgerNet == 0` (total costs = total revenue), but that requirement
-  /// is wrong for fixed-price With-Material contracts — the contractor's
-  /// **profit** is the gap between revenue and costs, so insisting it be
-  /// zero would mean refunding the profit before close. The PoC revenue
-  /// recognition + loss-provision logic in
-  /// [LedgerRepository.incomeFigures] already surfaces over-budget jobs
-  /// and unearned customer deposits, so the user has visibility without
-  /// the archive being blocked.
-  ///
-  /// Throws [ReconciliationException] when supplier payables are open.
-  ///
-  /// Pass `force: true` to bypass — only used for migrations or
-  /// data-repair flows.
-  Future<void> archiveProject(String id,
-      {String? note, bool force = false}) async {
-    final p = await project(id);
-    if (p == null) return;
-
-    if (!force) {
-      final balance = await _projectLedgerBalance(id);
-      if (balance.supplierPayables.abs() >= 0.01) {
-        throw ReconciliationException(
-          projectId: id,
-          outstandingPayables: balance.supplierPayables,
-          netLedger: balance.ledgerNet,
-        );
-      }
-
-      // With-Material gate: if the customer has paid less than budget, the
-      // user has to either record the remaining payment or shrink the
-      // budget to match what was actually received. Overpayments
-      // (received > budget) are allowed through — the excess is already
-      // surfaced as a "deposit owed back" liability.
-      if (p.model == ProjectModel.withMaterial &&
-          (p.budget ?? 0) > 0 &&
-          balance.received + 0.01 < (p.budget ?? 0)) {
-        throw ProjectBudgetMismatchException(
-          projectId: id,
-          budget: p.budget!,
-          received: balance.received,
-        );
-      }
-
-      // Labour-Rate gate: customer money is a deposit, NOT contractor
-      // income. After the service-fee reclassification, the project
-      // ledger must net to zero — surplus has to be refunded to the
-      // customer, deficit collected from them. Otherwise archiving
-      // leaves unresolved customer money in the books.
-      //
-      // This is a deliberate re-introduction of the old "ledgerNet == 0"
-      // requirement, but scoped only to LR. WM doesn't need it (revenue
-      // legitimately exceeds costs in a fixed-price contract — that's
-      // the profit).
-      if (p.model == ProjectModel.labourRate &&
-          balance.ledgerNet.abs() >= 0.01) {
-        throw LabourRateUnsettledException(
-          projectId: id,
-          // `netLedger = costs − revenue`. A negative value means revenue
-          // exceeds costs (surplus to refund); positive means costs
-          // exceed revenue (customer underpaid, owes us). Express as
-          // `netToSettle = −netLedger` so positive = refund the customer
-          // (matches the LabourRateClose sign convention).
-          netToSettle: -balance.ledgerNet,
-        );
-      }
-    }
-
-    final now = DateTime.now().toUtc();
-    final dev = await _deviceId();
-    await _db.transaction((txn) async {
-      await txn.update(
-        'projects',
-        {'is_archived': 1, 'archived_at': now.toIso8601String()},
-        where: 'id = ?',
-        whereArgs: [id],
-      );
-      await txn.insert(
-          'change_log',
-          ChangeLog(
-            id: _uuid.v4(),
-            entityType: 'project',
-            entityId: id,
-            action: ChangeAction.archive,
-            originalData: jsonEncode(p.toMap()),
-            note: note,
-            deviceId: dev,
-            timestamp: now,
-          ).toMap());
-    });
-  }
-
-  /// Computes both gates that have to be satisfied before a project can be
-  /// archived:
-  ///
-  ///   * `supplierPayables` — outstanding credit balance of
-  ///     `Supplier Payables` for this project. Must be 0 (every credited
-  ///     bill paid down).
-  ///   * `ledgerNet` — net of the project ledger as the user sees it on
-  ///     the Project Ledger screen: cost-side debits (Material, Labour)
-  ///     minus credit-side income (Project Revenue, Service Fee Income).
-  ///     Must be 0 — every rupee charged to the project has to be
-  ///     cancelled by an inflow before archive.
-  Future<_ProjectLedgerBalance> _projectLedgerBalance(String projectId) async {
-    Future<double> sum(String column, String accountId) async {
-      final rows = await _db.rawQuery(
-        'SELECT COALESCE(SUM($column),0) AS s FROM journal_entries '
-        'WHERE account_id = ? AND project_id = ? AND is_deleted = 0',
-        [accountId, projectId],
-      );
-      return ((rows.first['s'] as num?) ?? 0).toDouble();
-    }
-
-    final supplierPaid = await sum('debit', Accounts.supplierPayables.id);
-    final supplierCredits = await sum('credit', Accounts.supplierPayables.id);
-    final supplierPayables = supplierCredits - supplierPaid;
-
-    final materialDr = await sum('debit', Accounts.materialCosts.id);
-    final labourDr = await sum('debit', Accounts.labourCosts.id);
-    final revenueCr = await sum('credit', Accounts.projectRevenue.id);
-    final feeCr = await sum('credit', Accounts.serviceFeeIncome.id);
-    // For a balanced Labour-Rate project, customer money in must equal
-    // customer money out:
-    //     PROJECT_REV credits == costs incurred + fee charged
-    //     revenueCr == (materialDr + labourDr) + feeCr
-    // Rearranged into "net" form:
-    //     (materialDr + labourDr + feeCr) − revenueCr == 0
-    //
-    // The previous formula was `(matDr + labDr) − (revCr + feeCr)` —
-    // that double-counted the fee, because `postProjectServiceFee` is a
-    // reclassification (Dr PROJECT_REV / Cr SERVICE_FEE_INCOME): the fee
-    // is already taken out of revenue, so adding it back to the income
-    // side made balanced LR projects look 2×feeCr off.
-    final ledgerNet =
-        (materialDr + labourDr + feeCr) - revenueCr;
-
-    return _ProjectLedgerBalance(
-      supplierPayables: supplierPayables,
-      ledgerNet: ledgerNet,
-      received: revenueCr,
-    );
   }
 
   Future<void> unarchiveProject(String id) async {
@@ -1440,92 +1229,6 @@ class EntityRepository {
           timestamp: DateTime.now().toUtc(),
         ).toMap());
   }
-}
-
-/// Internal struct for [EntityRepository._projectLedgerBalance]. Exists
-/// purely to bundle the two gating numbers the archive guard needs.
-class _ProjectLedgerBalance {
-  final double supplierPayables;
-  final double ledgerNet;
-  /// Total project revenue credits (sum of all "Received from project"
-  /// transactions, net of any service-fee reclassification).
-  final double received;
-  const _ProjectLedgerBalance({
-    required this.supplierPayables,
-    required this.ledgerNet,
-    required this.received,
-  });
-
-  /// Gate fails when either side has not been zeroed out (1 paisa
-  /// tolerance to absorb floating-point noise from divisions).
-  bool get isOutOfBalance =>
-      supplierPayables.abs() >= 0.01 || ledgerNet.abs() >= 0.01;
-}
-
-/// Thrown when an attempt is made to archive a project whose ledger has
-/// not been fully reconciled. Carries both the outstanding supplier
-/// payable balance and the project ledger net so the UI can tell the
-/// user what's wrong.
-class ReconciliationException implements Exception {
-  final String projectId;
-  final double outstandingPayables;
-  final double netLedger;
-  const ReconciliationException({
-    required this.projectId,
-    required this.outstandingPayables,
-    this.netLedger = 0,
-  });
-  @override
-  String toString() => 'ReconciliationException(project=$projectId, '
-      'outstandingPayables=$outstandingPayables, netLedger=$netLedger)';
-}
-
-/// Thrown when a Labour-Rate project is being archived but the project
-/// ledger has not been balanced to zero — i.e. customer money is still
-/// unsettled. For an LR project the contractor only earns the service
-/// fee; everything else is pass-through, so any surplus must be refunded
-/// and any deficit collected before close.
-///
-/// `netToSettle` follows the same sign convention as [LabourRateClose]:
-///   * Positive → contractor is holding the customer's surplus → refund.
-///   * Negative → customer underpaid → collect the deficit.
-class LabourRateUnsettledException implements Exception {
-  final String projectId;
-  final double netToSettle;
-  const LabourRateUnsettledException({
-    required this.projectId,
-    required this.netToSettle,
-  });
-  double get refundToCustomer => netToSettle > 0 ? netToSettle : 0;
-  double get customerOwesUs => netToSettle < 0 ? -netToSettle : 0;
-  @override
-  String toString() => 'LabourRateUnsettledException(project=$projectId, '
-      'netToSettle=$netToSettle)';
-}
-
-/// Thrown when a With-Material project is being archived but the customer
-/// has paid less than the budget — i.e. there is still money outstanding
-/// or the contract value was effectively renegotiated downward. The UI
-/// catches this and offers to adjust the budget to match the received
-/// amount (resizing the contract) or cancel.
-///
-/// `received > budget` is **not** a mismatch for this purpose: the excess
-/// is already tracked as a refund-able customer deposit by the PoC logic
-/// in [LedgerRepository.incomeFigures], and archiving with that liability
-/// in place is the correct accounting outcome.
-class ProjectBudgetMismatchException implements Exception {
-  final String projectId;
-  final double budget;
-  final double received;
-  const ProjectBudgetMismatchException({
-    required this.projectId,
-    required this.budget,
-    required this.received,
-  });
-  double get shortfall => budget - received;
-  @override
-  String toString() => 'ProjectBudgetMismatchException(project=$projectId, '
-      'budget=$budget, received=$received)';
 }
 
 /// Thrown when an attempt is made to archive a supplier whose payable

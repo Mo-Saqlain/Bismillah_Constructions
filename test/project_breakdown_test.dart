@@ -39,7 +39,6 @@ Future<String> _supplier(String name) async =>
 Future<String> _project(String name, {double? budget}) async =>
     (await _entityRepo.createProject(
       name: name,
-      model: ProjectModel.withMaterial,
       budget: budget,
     ))
         .id;

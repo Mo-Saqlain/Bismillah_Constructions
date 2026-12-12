@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/data/db/local_db.dart';
 import 'package:bismillah_constructions/shared/data/repositories/entity_repository.dart';
 import 'package:bismillah_constructions/shared/data/repositories/ledger_repository.dart';
@@ -33,7 +32,6 @@ void main() {
         () async {
       final project = await _entityRepo.createProject(
         name: 'Villa 101',
-        model: ProjectModel.withMaterial,
         budget: 5000000,
         clientName: 'Ali Ahmed',
       );
@@ -93,7 +91,6 @@ void main() {
     test('supports custom baseline rate override', () async {
       final project = await _entityRepo.createProject(
         name: 'Plaza 202',
-        model: ProjectModel.withMaterial,
       );
       final supplier = await _entityRepo.createSupplier(name: 'Steel Corp');
 
@@ -145,7 +142,6 @@ void main() {
     test('excludes soft-deleted material purchases', () async {
       final project = await _entityRepo.createProject(
         name: 'House 303',
-        model: ProjectModel.withMaterial,
       );
       final supplier = await _entityRepo.createSupplier(name: 'Brick Kiln');
 

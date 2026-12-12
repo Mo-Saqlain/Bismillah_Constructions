@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
@@ -38,7 +37,7 @@ class ProjectBvaPickerScreen extends ConsumerWidget {
               child: ListTile(
                 title: Text(p.name),
                 subtitle: Text(
-                    'Budget: ${fmtMoney(p.budget)} · ${p.model.label}'),
+                    'Budget: ${fmtMoney(p.budget)}'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(
                   context,

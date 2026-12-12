@@ -36,10 +36,7 @@ class BalanceSheetScreen extends ConsumerWidget {
               s.counterReceivables +
               s.projectReceivables +
               s.supplierOverpayments;
-          final liabilities = s.payables +
-              s.counterPayables +
-              s.customerDeposits +
-              s.lossProvision;
+          final liabilities = s.payables + s.counterPayables;
           final netWorth = assets - liabilities;
 
           return ListView(
@@ -93,11 +90,6 @@ class BalanceSheetScreen extends ConsumerWidget {
                       _row('Supplier Payables', s.payables),
                       if (s.counterPayables > 0)
                         _row('Counter Payables', s.counterPayables),
-                      if (s.customerDeposits > 0)
-                        _row('Customer Advances (unearned)',
-                            s.customerDeposits),
-                      if (s.lossProvision > 0)
-                        _row('Provision for Project Losses', s.lossProvision),
                       const Divider(),
                       _row('Total Liabilities', liabilities, bold: true),
                     ],
@@ -118,16 +110,11 @@ class BalanceSheetScreen extends ConsumerWidget {
                       _row('Accumulated profit to date (P&L)', s.netProfit),
                       const SizedBox(height: 8),
                       Text(
-                        'This business holds no contributed owner capital — '
-                        'net worth is profit retained from completed and '
-                        'in-progress work. It can exceed accumulated profit '
-                        'while projects are in progress: the balance sheet '
-                        'shows the full receivable from an under-funded job, '
-                        'while the P&L defers recognition until cash and '
-                        'costs match (cost-recovery PoC). They converge as '
-                        'projects close. Counter receivables/payables and '
-                        'opening cash entered directly can widen the gap '
-                        'further.',
+                        'Net worth is what you hold plus what you are owed, '
+                        'minus what you owe. Profit is money received minus '
+                        'money spent, so the two differ by the receivables '
+                        'still to collect, the payables still to pay, and any '
+                        'opening balances or counter entries entered directly.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -155,8 +142,6 @@ class BalanceSheetScreen extends ConsumerWidget {
                             supplierAdvances: s.supplierOverpayments,
                             payables: s.payables,
                             counterPayables: s.counterPayables,
-                            customerDeposits: s.customerDeposits,
-                            lossProvision: s.lossProvision,
                             accumulatedProfit: s.netProfit,
                             generatedAt: DateTime.now(),
                           ),
@@ -204,16 +189,6 @@ class BalanceSheetScreen extends ConsumerWidget {
                               [
                                 'Counter Payables',
                                 s.counterPayables.toStringAsFixed(2)
-                              ],
-                            if (s.customerDeposits > 0)
-                              [
-                                'Customer Advances (unearned)',
-                                s.customerDeposits.toStringAsFixed(2)
-                              ],
-                            if (s.lossProvision > 0)
-                              [
-                                'Provision for Project Losses',
-                                s.lossProvision.toStringAsFixed(2)
                               ],
                             ['Total Liabilities', liabilities.toStringAsFixed(2)],
                             [

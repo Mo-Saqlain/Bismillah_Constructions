@@ -20,7 +20,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/data/db/local_db.dart';
 import 'package:bismillah_constructions/shared/data/repositories/entity_repository.dart';
 import 'package:bismillah_constructions/shared/data/repositories/ledger_repository.dart';
@@ -101,7 +100,7 @@ void main() {
   group('updated_at bump trigger', () {
     test('UPDATE bumps updated_at on every write', () async {
       final pId = (await _entityRepo.createProject(
-              name: 'Site A', model: ProjectModel.withMaterial))
+              name: 'Site A'))
           .id;
       final beforeRows = await _db
           .query('projects', where: 'id = ?', whereArgs: [pId]);
@@ -123,7 +122,6 @@ void main() {
       final sId = (await _entityRepo.createSupplier(name: 'Steelco')).id;
       final pId = (await _entityRepo.createProject(
               name: 'Site A',
-              model: ProjectModel.withMaterial,
               budget: 100000))
           .id;
       await _ledgerRepo.postMaterialBuy(
@@ -183,7 +181,6 @@ void main() {
     test('a NEWER server row overwrites the local copy', () async {
       final pId = (await _entityRepo.createProject(
               name: 'Site A',
-              model: ProjectModel.withMaterial,
               budget: 100000))
           .id;
       final local =
@@ -210,7 +207,6 @@ void main() {
         () async {
       final pId = (await _entityRepo.createProject(
               name: 'Site A',
-              model: ProjectModel.withMaterial,
               budget: 100000))
           .id;
       // Local edit bumps updated_at to "now".
@@ -295,8 +291,8 @@ void main() {
       await _db.insert('projects', {
         'id': 'missing-project',
         'name': 'Late Project',
-        'model': ProjectModel.withMaterial.db,
-        'status': ProjectStatus.active.db,
+        'model': 'withMaterial',
+        'status': 'active',
         'completion_percent': 0,
         'is_archived': 0,
         'created_at': now,
@@ -331,8 +327,8 @@ void main() {
         {
           'id': newId,
           'name': 'From other device',
-          'model': ProjectModel.withMaterial.db,
-          'status': ProjectStatus.active.db,
+          'model': 'withMaterial',
+          'status': 'active',
           'completion_percent': 0,
           'is_archived': 0,
           'created_at': DateTime.now().toUtc().toIso8601String(),

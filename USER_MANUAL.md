@@ -26,33 +26,18 @@ multiple devices.
 
 ---
 
-## 2. The two project models
+## 2. How projects work
 
-When you create a project you choose one of two contract models. The
-choice changes how revenue and profit are calculated.
+Every project is treated the same — there's no contract model to pick
+and no "close project" step. You know which jobs are labour-only and
+which include material; the app just tracks the money:
 
-### 2.1 With Material
-
-You buy the materials and pay labour. The customer pays a fixed
-contract price (the "budget"). Profit is the gap between what the
-customer pays and what you spend.
-
-- Use this model when you're handling the materials yourself.
-- Revenue is recognized as you incur costs (more on this in §6).
-- If the customer pays more than the contract value, the excess is
-  shown as a deposit owed back.
-
-### 2.2 Labour-Rate
-
-You only handle labour and earn a fixed percentage fee on the work.
-The customer's money funds all the spend; you're effectively a
-pass-through with a service fee.
-
-- Use this model when the customer pays for materials directly and
-  you charge a % service fee on the total.
-- Revenue is the service fee only.
-- The residual customer money sits as a deposit that has to be
-  refunded on close.
+- **Profit** = money received from the project − material − labour
+  (− owner draws, across the business).
+- **Receivable** = a project has cost more than it has paid you so far.
+- **Payable** = you owe a supplier or worker.
+- **Budget** is optional. If you set one, the app warns you when a
+  project reaches 80% of it or goes over.
 
 ---
 
@@ -133,41 +118,47 @@ The big floating **+** button at the bottom-right of the dashboard
 opens the Transaction Picker. Each kind posts a balanced
 double-entry pair so the books stay correct.
 
-### 5.1 Material Buy (Credit)
+### 5.1 Material Buy
 
-You bought material from a supplier on credit (you'll pay later).
+You took delivery of material.
 
-- **Effect**: Material Costs go up; the supplier's balance goes up
-  (you owe them).
-- **Required**: project, supplier, amount.
-- **Use this** every time you take delivery of material whether or
+- **Cash box unticked (default)** — bought on credit: Material Costs
+  go up and the supplier's balance goes up (you owe them). Required:
+  project, material, supplier, amount.
+- **Cash box ticked** — paid at the counter: Material Costs go up and
+  the chosen wallet goes down. No supplier is needed. The wallet
+  picker only appears once you tick Cash.
+- **Use this** every time you take delivery of material, whether or
   not you've paid yet.
+- Missing a supplier, material or wallet? Tap **+** next to it to add
+  one without leaving the form.
 
-### 5.2 Labour Payment
+### 5.2 Labour
 
-You paid a worker for labour.
+Wages for workers on a project. One form covers both cases:
 
-- **Effect**: depends on whether the worker has unpaid wages on
-  credit:
-  - Worker has nothing owed → posts as a fresh Labour Cost.
-  - Worker is owed `X`, you pay ≤ `X` → settles the existing
-    payable, **no new cost line** (the cost was booked at credit
-    time).
-  - Worker is owed `X`, you pay > `X` → settles the `X` and books
-    the excess as a fresh Labour Cost.
-- **Required**: project, worker (supplier), amount, paid-from
-  account.
-- **This is the smart-settle behavior**: it fixes the bug where
-  paying a worker after recording credit would double-count the
-  cost.
+- **Cash box unticked (default)** — wages owed, not yet paid: Labour
+  Costs go up and the worker's balance goes up. Common when you record
+  a day's wages in the evening but pay weekly.
+- **Cash box ticked** — you paid the worker from a wallet. What it
+  books depends on what the worker is already owed:
+  - Nothing owed → a fresh Labour Cost.
+  - Owed `X`, you pay ≤ `X` → settles the existing wages, **no new
+    cost line** (the cost was booked when you recorded the credit).
+  - Owed `X`, you pay > `X` → settles the `X` and books the excess as
+    a fresh Labour Cost.
+- **Required**: project, worker (labour provider), amount; plus the
+  wallet when Cash is ticked. Labour type and number of workers are
+  optional.
+- When editing a saved labour entry the Cash box is locked — delete
+  and re-enter it to switch between paid and on credit.
 
-### 5.3 Labour on Credit
+### 5.3 Desktop: Material and Labour sheets
 
-Wages incurred but not yet paid. Common when you record a day's wages
-in the evening but pay weekly.
-
-- **Effect**: Labour Costs go up; the worker's balance goes up.
-- **Required**: project, worker (supplier), amount.
+On Windows, Material Buy and Labour are spreadsheets: pick the project
+and date once, then enter one row per purchase or wage line and press
+**Save all**. Each row has the same Cash box (unticked = on credit),
+and **+** buttons to add a supplier, material / labour type or wallet.
 
 ### 5.4 Supplier / Worker Payment
 
@@ -183,9 +174,8 @@ Money received from the client.
 
 - **Effect**: cash/bank goes up; Project Revenue goes up.
 - **Required**: project, received-into account, amount.
-- The dashboard immediately shows this money as a **Customer Deposit**
-  (orange card) until you incur matching costs — this is intentional,
-  see §6.
+- It counts as income straight away, and reduces what the project
+  owes you (its receivable).
 
 ### 5.6 Wallet Transfer
 
@@ -202,13 +192,6 @@ You took money for personal use (not project-related).
 - **Effect**: cash/bank goes down; Personal Draw expense goes up.
 - **Required**: paid-from account, amount.
 
-### 5.8 Service Fee Logged
-
-You collected a service fee (Labour-Rate model only).
-
-- **Effect**: cash/bank goes up; Service Fee Income goes up.
-- **Required**: project, received-into account, amount.
-
 ---
 
 ## 6. Project lifecycle
@@ -218,27 +201,24 @@ You collected a service fee (Labour-Rate model only).
 **Manage → Projects → New Project**. Fill:
 
 - Name (required)
-- Model: With Material or Labour Rate (required)
 - Client name (optional, free-text)
 - Site address (optional)
-- **Budget**: for With-Material, this is the contract price (what the
-  customer agrees to pay). For Labour-Rate, it's a planning ceiling.
+- **Budget** (optional): a planning figure used only for the budget
+  warnings.
 - Project manager (optional)
-- Service fee % (Labour-Rate only)
+- Client WhatsApp number (optional)
+- Opening balance (optional): negative if the project already owes you,
+  positive for an advance already received.
 
 ### 6.2 Spend & receive (active phase)
 
 Throughout the project life, post transactions as they happen. The
 dashboard's Treasury card stays accurate without any extra effort:
 
-- **Net Profit** is **0** while the project is in progress. This is
-  intentional — until you actually deliver work, the customer's money
-  is a liability (deposit), not earned profit. As you incur costs,
-  matching revenue gets recognized so net profit stays at zero
-  (cost-recovery PoC). Real profit appears at close.
-- **Customer Deposits** card on the dashboard tells you how much
-  money you've received that hasn't been earned yet — money you'd
-  owe back if the project were cancelled.
+- **Net Profit** = everything received from projects minus everything
+  spent on them (and owner draws).
+- **Receivables** shows projects that have cost more than they've paid.
+- **Payables** shows what you still owe suppliers and workers.
 
 ### 6.3 Loss warnings
 
@@ -251,43 +231,18 @@ If a project's costs approach or exceed its budget you'll see:
   every project ≥ 80% of budget, with over-budget jobs flagged in red.
 - **Dashboard**: a "Projects at Risk" card appears under Treasury
   showing the worst offenders.
-- **Loss Provision**: when a project's costs exceed budget, the
-  excess is immediately recognized as a separate cost line in the
-  Income Statement — even if the project isn't closed yet. This
-  follows GAAP/IFRS rules: future losses must be booked the moment
-  they become probable.
 
-### 6.4 Closing a project (Archive)
+These are warnings only — going over budget doesn't add any extra
+cost to your profit figures.
 
-When the work is done, **Project → Reconcile & Archive → Archive**.
-What happens depends on the numbers:
+### 6.4 Unarchive
 
-- **Clean close**: all suppliers settled, received = budget → project
-  archives immediately. Net profit = received − costs.
-- **Customer paid less than budget** (received < budget): a dialog
-  opens showing:
-  - Original budget
-  - Total received
-  - Shortfall (in red)
-  - Two buttons: **"Set budget to Rs X"** (resize the contract to
-    match what was actually received and archive) or **Cancel** (go
-    back and either record the remaining payment or leave the
-    project open).
-- **Customer overpaid** (received > budget): archives without a
-  dialog. The dashboard's Customer Deposits card shows the excess
-  amount as money you'd refund.
-- **Suppliers still owed money**: archive is blocked with a
-  SnackBar — pay them first.
-- **Labour-Rate project**: the budget gate is skipped. LR projects
-  have their own close summary (refund / collect) on the
-  reconciliation screen.
+Projects are never closed. If you have projects that were archived in
+an older version, **Projects → archive icon (top right)** lists them;
+tap one → **Unarchive** to bring it back. All historical data is
+preserved.
 
-### 6.5 Unarchive
-
-Mistakes happen. **Project tile → Unarchive** moves a closed project
-back to active. All historical data is preserved.
-
-### 6.6 Site Snapshot
+### 6.5 Site Snapshot
 
 Each project's detail screen has a **Site Snapshot** tab — a one-page
 summary tailored to a contractor on a noisy site:
@@ -299,21 +254,13 @@ summary tailored to a contractor on a noisy site:
 - A **risk band** (green / amber / red) reflects how the projected
   final cost compares to budget.
 
-### 6.7 Closure Assistant
-
-Before you archive, the **Closure Assistant** walks you through
-what's still wrong: outstanding supplier payables, budget mismatch,
-service-fee reclassification not yet booked. It surfaces the same
-gates the archive button enforces, but as a checklist so you can
-sort issues before pressing Archive.
-
-### 6.8 Notes
+### 6.6 Notes
 
 The detail screen for any project or supplier carries a **Notes**
 panel — free-text, pinnable. Use it for site instructions, customer
 preferences, payment reminders the ledger can't capture.
 
-### 6.9 Follow-Ups
+### 6.7 Follow-Ups
 
 **Manage → Follow-Ups** (and the dashboard's Overdue Follow-Ups
 tile) tracks recovery / billing reminders: title, expected date,
@@ -357,13 +304,7 @@ Yellow / red banner listing the up to 4 projects where costs ≥ 80%
 of budget. Over-budget projects appear first in red; approaching-
 budget ones in orange.
 
-### 7.5 Customer Deposits (only when applicable)
-
-Orange banner showing total money received from customers that
-hasn't been earned yet through cost-incurred work. This is a
-liability — you'd refund it if the work were cancelled.
-
-### 7.6 Cash Runway
+### 7.5 Cash Runway
 
 A traffic-light card showing how many days of cash you have left at
 your current burn rate:
@@ -377,18 +318,18 @@ in the last 30 days (days where you actually spent money). This way a
 single big spend day yields a meaningful daily figure immediately —
 not diluted to near-zero by 29 idle days.
 
-### 7.7 7-Day Spending
+### 7.6 7-Day Spending
 
 A bar chart showing material + labour costs for the last 7 days. The
 peak day is highlighted in the tertiary accent color.
 
-### 7.8 Overdue Follow-Ups (only when applicable)
+### 7.7 Overdue Follow-Ups (only when applicable)
 
 A small tile listing any recovery / billing follow-ups whose
 expected date has passed without being marked resolved. Tap to jump
 into the follow-ups list.
 
-### 7.9 Recent Activity
+### 7.8 Recent Activity
 
 The latest transactions, grouped by date. The "See all" button opens
 the full transaction history with date headers.
@@ -401,26 +342,21 @@ The Reports tab groups all financial statements into four sections.
 
 ### 8.1 Financial Statements
 
-- **Income Statement (P&L)** — Revenue, costs, net profit. Honors the
-  PoC revenue-recognition model: customer payments don't count as
-  revenue until matching costs are incurred. Includes a Customer
-  Deposits informational section, a Loss Provision line when any
-  project is over budget, and an at-risk banner. CSV + PDF export.
+- **Income Statement (P&L)** — Received from projects, material and
+  labour costs (with breakdowns), owner draws, net profit, and an
+  at-risk banner for projects near or over budget. CSV + PDF export.
 - **Balance Sheet** — **Net Worth model**: Assets − Liabilities. No
   equity plug. Assets include cash, banks, counter receivables,
   project receivables (under-funded projects) and supplier advances.
-  Liabilities include supplier payables, counter payables, customer
-  deposits and the loss provision. Cumulative recognized profit
-  appears below as a cross-check memo — the two can differ while
-  projects are still in progress and converge as they close. CSV +
-  PDF export.
+  Liabilities are supplier payables and counter payables. Cumulative
+  profit appears below as a cross-check memo — it differs from net
+  worth by the receivables still to collect and payables still to pay.
+  CSV + PDF export.
 - **Cash Flow Statement** — Operating, financing and net cash
   movement across all projects. 12-month bar chart.
-- **Monthly P&L Trend** — recognized income, costs and net profit
-  per month over the last 12 months. Same recognition rules as the
-  Income Statement (PoC cost-recovery for With-Material, service
-  fees for Labour-Rate). Line chart + monthly breakdown table; CSV
-  export.
+- **Monthly P&L Trend** — income (money received), costs and net
+  profit per month over the last 12 months. Same rules as the Income
+  Statement. Line chart + monthly breakdown table; CSV export.
 
 ### 8.2 Ledgers
 
@@ -694,10 +630,10 @@ first and only book a new cost if you pay more than is owed.
 ### 11.4 "Customer paid an advance before any work started"
 
 1. + → **Receive from Project** → project, account, amount.
-2. The dashboard shows it as a **Customer Deposit** (owed back) — not
-   profit.
-3. As you incur costs, the deposit liability shrinks and revenue is
-   recognized to match.
+2. It counts as income right away, so profit goes up by the advance.
+3. As you spend on the project, costs bring profit back down. If you
+   spend more than you've received, the difference shows as a
+   receivable.
 
 ### 11.5 "I need to send last month's books to my accountant"
 
@@ -728,32 +664,17 @@ All your data is on the new phone.
 
 ## 12. FAQ / troubleshooting
 
-**Q: My Net Profit shows zero even though I received money. Why?**
+**Q: Profit looks high even though the project isn't finished.**
 
-That's intentional. Until you actually incur costs to deliver the
-work, the customer's money is a deposit (liability), not earned
-revenue. As you spend on materials and labour, the matching revenue
-gets recognized. Real profit shows up when the project is closed.
+Profit is money received minus money spent so far. An advance shows
+as profit until you spend it on the job. Check **Payables** for
+bills you still owe — they are costs already booked but not yet paid.
 
-**Q: The Income Statement shows a "Loss Provision" line. What is
-that?**
+**Q: Where did "close project" / "archive" go?**
 
-If any project's costs have exceeded its budget, the overrun is
-booked as an immediate cost — even if the project isn't closed.
-This follows GAAP/IFRS rules: don't hide a loss until close. Open
-that project's BvA report to see the overrun amount.
-
-**Q: I can't archive a project. Why?**
-
-Two possible reasons:
-
-1. **Suppliers still owed money** — the SnackBar will say "Archive
-   blocked — Rs X of supplier payables still open." Settle them
-   first.
-2. **Customer paid less than budget** (With-Material only) — a
-   dialog appears asking you to either resize the budget to match
-   what was received, or cancel and record the remaining payment
-   first.
+It was removed: projects stay open and simply show what they owe you
+and what you owe on them. Old archived projects can still be found
+and unarchived from the Projects screen.
 
 **Q: My Cash Runway shows 1700 days. Is that real?**
 

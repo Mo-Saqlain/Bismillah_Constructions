@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/theme.dart';
 import 'package:bismillah_constructions/shared/data/models/note.dart';
@@ -10,7 +9,6 @@ import 'package:bismillah_constructions/shared/data/repositories/ledger_reposito
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/followups/followups_screen.dart';
 import 'package:bismillah_constructions/mobile/features/notes/notes_panel.dart';
-import 'package:bismillah_constructions/mobile/features/projects/project_reconciliation_screen.dart';
 import 'package:bismillah_constructions/mobile/features/reports/material_escalation_screen.dart';
 
 /// Project Snapshot — the "where does this project stand right now?"
@@ -29,8 +27,7 @@ class SiteSnapshotScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(project.name),
         actions: [
-          if (project.model == ProjectModel.withMaterial)
-            IconButton(
+          IconButton(
               tooltip: 'Price Escalation Claim',
               icon: const Icon(Icons.price_change),
               onPressed: () => Navigator.push(
@@ -38,17 +35,6 @@ class SiteSnapshotScreen extends ConsumerWidget {
                 MaterialPageRoute(
                   builder: (_) =>
                       MaterialEscalationScreen(initialProject: project),
-                ),
-              ),
-            ),
-          if (!project.archived)
-            IconButton(
-              tooltip: 'Reconcile & archive',
-              icon: const Icon(Icons.balance),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProjectReconciliationScreen(project: project),
                 ),
               ),
             ),
@@ -147,12 +133,13 @@ class _RiskCard extends StatelessWidget {
                       color: fg,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    project.model.label +
-                        (project.archived ? ' · ARCHIVED' : ''),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  if (project.archived) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'ARCHIVED',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -447,10 +434,13 @@ class _OutstandingCard extends StatelessWidget {
               colorize: -snapshot.supplierPayables,
             ),
             _Row(
-              label: 'Customer deposit (cash trapped)',
+              label: 'Advance in hand (received − spent)',
               value: snapshot.customerDeposit,
             ),
-            _Row(label: 'Service fee booked', value: snapshot.serviceFeeBooked),
+            if (snapshot.serviceFeeBooked > 0)
+              _Row(
+                  label: 'Service fee booked (legacy)',
+                  value: snapshot.serviceFeeBooked),
           ],
         ),
       ),

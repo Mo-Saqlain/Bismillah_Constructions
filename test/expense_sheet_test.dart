@@ -91,7 +91,6 @@ void main() {
       svc = ExpenseSheetService(ledger, entities);
       projectId = (await entities.createProject(
               name: 'Gulberg House',
-              model: ProjectModel.withMaterial,
               budget: 5000000))
           .id;
     });
@@ -235,8 +234,6 @@ void main() {
     final project = Project(
       id: 'p1',
       name: 'Gulberg House',
-      model: ProjectModel.withMaterial,
-      status: ProjectStatus.active,
       createdAt: now,
     );
     final supplier = Party(
@@ -278,12 +275,11 @@ void main() {
       await pumpSheet(tester, ExpenseSheetKind.material);
       for (final h in [
         'Supplier',
-        'Memo',
         'Material',
         'Qty',
-        'Counter',
-        'Wallet',
         'Amount',
+        'Payment',
+        'Memo',
       ]) {
         expect(find.text(h), findsOneWidget, reason: h);
       }
@@ -292,7 +288,7 @@ void main() {
 
     testWidgets('labour sheet relabels its columns', (tester) async {
       await pumpSheet(tester, ExpenseSheetKind.labour);
-      for (final h in ['Labour Provider', 'Labour Type', 'Workers', 'Paid']) {
+      for (final h in ['Labour Provider', 'Labour Type', 'Workers', 'Payment']) {
         expect(find.text(h), findsOneWidget, reason: h);
       }
     });
@@ -310,10 +306,14 @@ void main() {
       expect(find.text('Save all (1)'), findsOneWidget);
     });
 
-    testWidgets('ticking Counter enables the wallet and defaults it to Cash',
+    testWidgets('rows start on credit; ticking Cash shows the wallet picker',
         (tester) async {
       await pumpSheet(tester, ExpenseSheetKind.material);
-      expect(find.text('Cash'), findsNothing);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value,
+          isFalse);
+      expect(find.byType(DropdownMenu<Account>), findsNothing,
+          reason: 'no wallet picker until Cash is ticked');
+      expect(find.text('On credit'), findsOneWidget);
 
       await tester.tap(find.byType(Checkbox).first);
       await tester.pump();
@@ -321,7 +321,6 @@ void main() {
       final wallet = tester.widget<DropdownMenu<Account>>(
           find.byType(DropdownMenu<Account>).first);
       expect(wallet.enabled, isTrue);
-      expect(find.text('Cash'), findsWidgets);
 
       final supplierMenu = tester.widget<DropdownMenu<String>>(
           find.byType(DropdownMenu<String>).at(1));
@@ -362,7 +361,7 @@ void main() {
         ledger = LedgerRepository(db);
         entities = EntityRepository(db);
         projectId = (await entities.createProject(
-                name: 'Gulberg House', model: ProjectModel.withMaterial))
+                name: 'Gulberg House'))
             .id;
         supplierId = (await entities.createSupplier(
                 name: 'Ali Traders', category: SupplierCategory.material))
@@ -393,7 +392,7 @@ void main() {
 
       // DropdownMenu<String> order: project, then supplier + material per row.
       Finder strMenu(int i) => find.byType(DropdownMenu<String>).at(i);
-      // TextFormField order per row: memo, qty, amount.
+      // TextFormField order per row: qty, amount, memo.
       Finder field(int row, int col) =>
           find.byType(TextFormField).at(row * 3 + col);
 
@@ -402,16 +401,16 @@ void main() {
       // Row 1: credit buy from Ali, 100 bags for 120,000.
       await choose(strMenu(1), 'Ali Traders');
       await choose(strMenu(2), 'Cement Bags');
-      await tester.enterText(field(0, 0), 'slab');
-      await tester.enterText(field(0, 1), '100');
-      await tester.enterText(field(0, 2), '120000');
+      await tester.enterText(field(0, 2), 'slab');
+      await tester.enterText(field(0, 0), '100');
+      await tester.enterText(field(0, 1), '120000');
       await tester.pump();
 
       // Row 2: counter purchase paid from Cash.
       await tester.tap(find.byType(Checkbox).at(1));
       await tester.pump();
       await choose(strMenu(4), 'Cement Bags');
-      await tester.enterText(field(1, 2), '2500');
+      await tester.enterText(field(1, 1), '2500');
       await tester.pump();
 
       expect(find.text('Save all (2)'), findsOneWidget);

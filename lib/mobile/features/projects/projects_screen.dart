@@ -2,14 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/money_input.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_list.dart';
-import 'package:bismillah_constructions/mobile/features/projects/project_reconciliation_screen.dart';
 import 'package:bismillah_constructions/mobile/features/projects/site_snapshot_screen.dart';
 
 class ProjectsScreen extends ConsumerStatefulWidget {
@@ -71,20 +69,12 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                   leading: CircleAvatar(
                     backgroundColor: p.archived
                         ? Colors.brown.shade100
-                        : (p.status == ProjectStatus.active
-                              ? Colors.blue.shade100
-                              : Colors.grey.shade300),
+                        : Colors.blue.shade100,
                     child: Icon(
-                      p.archived
-                          ? Icons.archive
-                          : (p.status == ProjectStatus.active
-                                ? Icons.engineering
-                                : Icons.lock_outline),
+                      p.archived ? Icons.archive : Icons.engineering,
                       color: p.archived
                           ? Colors.brown.shade800
-                          : (p.status == ProjectStatus.active
-                                ? Colors.blue.shade800
-                                : Colors.grey.shade700),
+                          : Colors.blue.shade800,
                     ),
                   ),
                   title: Text(
@@ -99,10 +89,7 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${p.model.label} · ${p.status.label}'
-                        '${p.archived ? ' · ARCHIVED' : ''}',
-                      ),
+                      if (p.archived) const Text('ARCHIVED'),
                       if (p.clientName != null)
                         Text(
                           'Client: ${p.clientName}',
@@ -116,16 +103,6 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                       if (p.budget != null)
                         Text(
                           'Budget: ${fmtMoney(p.budget!)}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      if (p.model == ProjectModel.labourRate &&
-                          (p.serviceFeeType == ServiceFeeType.fixed
-                              ? p.serviceFeeAmount != null
-                              : p.serviceFeePercent != null))
-                        Text(
-                          p.serviceFeeType == ServiceFeeType.fixed
-                              ? 'Service Fee: ${fmtMoney(p.serviceFeeAmount ?? 0)} (fixed)'
-                              : 'Service Fee: ${p.serviceFeePercent!.toStringAsFixed(2)}%',
                           style: const TextStyle(fontSize: 12),
                         ),
                       if (p.whatsapp != null && p.whatsapp!.isNotEmpty)
@@ -150,7 +127,8 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     );
   }
 
-  void _showProjectActions(BuildContext context, WidgetRef ref, project) {
+  void _showProjectActions(
+      BuildContext context, WidgetRef ref, Project project) {
     if (!context.mounted) return;
 
   showModalBottomSheet<void>(
@@ -183,48 +161,6 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                   _showProjectEditForm(context, ref, project);
                 },
               ),
-            if (!project.archived)
-              ListTile(
-                leading: Icon(
-                  project.status == ProjectStatus.active
-                      ? Icons.lock
-                      : Icons.lock_open,
-                ),
-                title: Text(
-                  project.status == ProjectStatus.active
-                      ? 'Mark as Closed'
-                      : 'Reopen',
-                ),
-                onTap: () async {
-                  final repo = await ref.read(entityRepoProvider.future);
-                  await repo.updateProjectStatus(
-                    project.id,
-                    project.status == ProjectStatus.active
-                        ? ProjectStatus.closed
-                        : ProjectStatus.active,
-                  );
-                  bumpLedger(ref);
-                  if (sheetCtx.mounted) Navigator.pop(sheetCtx);
-                },
-              ),
-            if (!project.archived)
-              ListTile(
-                leading: const Icon(Icons.balance),
-                title: const Text('Reconcile & Archive'),
-                subtitle: const Text(
-                  'Run reconciliation check, then archive (preserves data)',
-                ),
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          ProjectReconciliationScreen(project: project),
-                    ),
-                  );
-                },
-              ),
             if (project.archived)
               ListTile(
                 leading: const Icon(Icons.unarchive),
@@ -250,11 +186,7 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
   final budgetCtrl = TextEditingController();
   final managerCtrl = TextEditingController();
   final whatsappCtrl = TextEditingController();
-  final serviceFeeCtrl = TextEditingController();
-  final feeAmountCtrl = TextEditingController();
   final openingCtrl = TextEditingController();
-  ProjectModel model = ProjectModel.withMaterial;
-  ServiceFeeType feeType = ServiceFeeType.percent;
 
   if (!context.mounted) return;
 
@@ -286,27 +218,6 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                   textCapitalization: TextCapitalization.words,
                 ),
                 const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Model',
-                    style: Theme.of(ctx).textTheme.labelLarge,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // SegmentedButton (not a dropdown): a two-way toggle avoids
-                // the dropdown-overlay mis-positioning inside a scrollable
-                // bottom sheet, and matches the service-fee selector below.
-                SegmentedButton<ProjectModel>(
-                  segments: ProjectModel.values
-                      .map((m) => ButtonSegment(value: m, label: Text(m.label)))
-                      .toList(),
-                  selected: {model},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) =>
-                      setSheetState(() => model = s.first),
-                ),
-                const SizedBox(height: 12),
                 TextField(
                   controller: clientCtrl,
                   decoration: const InputDecoration(
@@ -327,19 +238,10 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                 const SizedBox(height: 12),
                 TextField(
                   controller: budgetCtrl,
-                  decoration: InputDecoration(
-                    // With-Material projects rely on budget for PoC revenue
-                    // recognition, loss provision, the at-risk threshold,
-                    // BvA reports and the archive gate — so it's required.
-                    // Labour-Rate doesn't need it (the customer's deposits
-                    // fund the spend, no contract cap).
-                    labelText: model == ProjectModel.withMaterial
-                        ? 'Contract value (budget) *'
-                        : 'Budget (optional)',
+                  decoration: const InputDecoration(
+                    labelText: 'Budget (optional)',
                     prefixText: 'Rs ',
-                    helperText: model == ProjectModel.withMaterial
-                        ? 'Required: what the customer has agreed to pay'
-                        : 'Optional planning ceiling',
+                    helperText: 'Planning figure for budget warnings',
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
@@ -368,67 +270,6 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                   ),
                   keyboardType: TextInputType.phone,
                 ),
-                if (model == ProjectModel.labourRate) ...[
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Service Fee (Labour-Rate)',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  SegmentedButton<ServiceFeeType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: ServiceFeeType.percent,
-                        label: Text('Percentage'),
-                        icon: Icon(Icons.percent),
-                      ),
-                      ButtonSegment(
-                        value: ServiceFeeType.fixed,
-                        label: Text('Fixed'),
-                        icon: Icon(Icons.payments_outlined),
-                      ),
-                    ],
-                    selected: {feeType},
-                    onSelectionChanged: (s) =>
-                        setSheetState(() => feeType = s.first),
-                  ),
-                  const SizedBox(height: 12),
-                  if (feeType == ServiceFeeType.percent)
-                    TextField(
-                      controller: serviceFeeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Service Fee %',
-                        suffixText: '%',
-                        helperText: 'Profit = % of total project spend',
-                      ),
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                      ],
-                    )
-                  else
-                    TextField(
-                      controller: feeAmountCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Fixed Service Fee',
-                        prefixText: 'Rs ',
-                        helperText:
-                            'Flat fee earned regardless of how much is spent',
-                      ),
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                        const ThousandsSeparatorInputFormatter(),
-                      ],
-                    ),
-                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: openingCtrl,
@@ -450,22 +291,9 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                     final budget = double.tryParse(
                       budgetCtrl.text.replaceAll(',', ''),
                     );
-                    if (model == ProjectModel.withMaterial &&
-                        (budget == null || budget <= 0)) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'With-Material projects need a contract value '
-                            '(budget) greater than zero.',
-                          ),
-                        ),
-                      );
-                      return;
-                    }
                     final repo = await ref.read(entityRepoProvider.future);
                     final created = await repo.createProject(
                       name: name,
-                      model: model,
                       clientName: clientCtrl.text.trim().isEmpty
                           ? null
                           : clientCtrl.text.trim(),
@@ -479,19 +307,6 @@ void _showProjectForm(BuildContext context, WidgetRef ref) {
                       whatsapp: whatsappCtrl.text.trim().isEmpty
                           ? null
                           : whatsappCtrl.text.trim(),
-                      serviceFeePercent:
-                          model == ProjectModel.labourRate &&
-                              feeType == ServiceFeeType.percent
-                          ? double.tryParse(serviceFeeCtrl.text)
-                          : null,
-                      serviceFeeType: feeType,
-                      serviceFeeAmount:
-                          model == ProjectModel.labourRate &&
-                              feeType == ServiceFeeType.fixed
-                          ? double.tryParse(
-                              feeAmountCtrl.text.replaceAll(',', ''),
-                            )
-                          : null,
                     );
 
                     final openingVal = double.tryParse(
@@ -540,19 +355,11 @@ Future<void> _showProjectEditForm(
     text: existing.projectManager ?? '',
   );
   final whatsappCtrl = TextEditingController(text: existing.whatsapp ?? '');
-  final serviceFeeCtrl = TextEditingController(
-    text: existing.serviceFeePercent?.toString() ?? '',
-  );
-  final feeAmountCtrl = TextEditingController(
-    text: moneyInputText(existing.serviceFeeAmount),
-  );
   final openingCtrl = TextEditingController(
     text: initialOpening == null || initialOpening == 0
         ? ''
         : moneyInputText(initialOpening),
   );
-  ServiceFeeType feeType = existing.serviceFeeType;
-  ProjectModel model = existing.model;
 
   if (!context.mounted) return;
 
@@ -584,26 +391,6 @@ Future<void> _showProjectEditForm(
                 textCapitalization: TextCapitalization.words,
               ),
               const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Model',
-                  style: Theme.of(sheetCtx).textTheme.labelLarge,
-                ),
-              ),
-              const SizedBox(height: 6),
-              // SegmentedButton (not a dropdown): a two-way toggle avoids the
-              // dropdown-overlay mis-positioning inside a scrollable bottom
-              // sheet, and matches the service-fee selector below.
-              SegmentedButton<ProjectModel>(
-                segments: ProjectModel.values
-                    .map((m) => ButtonSegment(value: m, label: Text(m.label)))
-                    .toList(),
-                selected: {model},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => setSheetState(() => model = s.first),
-              ),
-              const SizedBox(height: 12),
               TextField(
                 controller: clientCtrl,
                 decoration: const InputDecoration(
@@ -622,14 +409,10 @@ Future<void> _showProjectEditForm(
               const SizedBox(height: 12),
               TextField(
                 controller: budgetCtrl,
-                decoration: InputDecoration(
-                  labelText: model == ProjectModel.withMaterial
-                      ? 'Contract value (budget) *'
-                      : 'Budget (optional)',
+                decoration: const InputDecoration(
+                  labelText: 'Budget (optional)',
                   prefixText: 'Rs ',
-                  helperText: model == ProjectModel.withMaterial
-                      ? 'Required: what the customer has agreed to pay'
-                      : 'Optional planning ceiling',
+                  helperText: 'Planning figure for budget warnings',
                 ),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
@@ -658,66 +441,6 @@ Future<void> _showProjectEditForm(
                 ),
                 keyboardType: TextInputType.phone,
               ),
-              if (model == ProjectModel.labourRate) ...[
-                const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Service Fee (Labour-Rate)',
-                    style: Theme.of(sheetCtx).textTheme.labelLarge,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                SegmentedButton<ServiceFeeType>(
-                  segments: const [
-                    ButtonSegment(
-                      value: ServiceFeeType.percent,
-                      label: Text('Percentage'),
-                      icon: Icon(Icons.percent),
-                    ),
-                    ButtonSegment(
-                      value: ServiceFeeType.fixed,
-                      label: Text('Fixed'),
-                      icon: Icon(Icons.payments_outlined),
-                    ),
-                  ],
-                  selected: {feeType},
-                  onSelectionChanged: (s) =>
-                      setSheetState(() => feeType = s.first),
-                ),
-                const SizedBox(height: 12),
-                if (feeType == ServiceFeeType.percent)
-                  TextField(
-                    controller: serviceFeeCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Service Fee %',
-                      suffixText: '%',
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                    ],
-                  )
-                else
-                  TextField(
-                    controller: feeAmountCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Fixed Service Fee',
-                      prefixText: 'Rs ',
-                      helperText:
-                          'Flat fee earned regardless of how much is spent',
-                    ),
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
-                      const ThousandsSeparatorInputFormatter(),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: openingCtrl,
@@ -739,64 +462,15 @@ Future<void> _showProjectEditForm(
                   final budget = double.tryParse(
                     budgetCtrl.text.replaceAll(',', ''),
                   );
-                  if (model == ProjectModel.withMaterial &&
-                      (budget == null || budget <= 0)) {
-                    ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'With-Material projects need a contract value '
-                          '(budget) greater than zero.',
-                        ),
-                      ),
-                    );
-                    return;
-                  }
-
-                  if (model != existing.model) {
-                    final ledger = await ref.read(ledgerRepoProvider.future);
-                    final snap = await ledger.projectSnapshot(existing.id);
-                    final hasActivity =
-                        snap.spent > 0.01 ||
-                        snap.received > 0.01 ||
-                        snap.serviceFeeBooked > 0.01;
-                    if (hasActivity && sheetCtx.mounted) {
-                      final ok = await _confirmModelSwitch(
-                        sheetCtx,
-                        existing.model,
-                        model,
-                        spent: snap.spent,
-                        received: snap.received,
-                        serviceFeeBooked: snap.serviceFeeBooked,
-                      );
-                      if (ok != true) return;
-                    }
-                  }
-
                   final repo = await ref.read(entityRepoProvider.future);
                   await repo.updateProjectFields(
                     existing.id,
                     name: name,
-                    model: model,
                     clientName: clientCtrl.text,
                     siteAddress: siteCtrl.text,
                     budget: budget,
                     projectManager: managerCtrl.text,
                     whatsapp: whatsappCtrl.text,
-                    serviceFeePercent:
-                        model == ProjectModel.labourRate &&
-                            feeType == ServiceFeeType.percent
-                        ? double.tryParse(serviceFeeCtrl.text)
-                        : null,
-                    serviceFeeType: model == ProjectModel.labourRate
-                        ? feeType
-                        : null,
-                    serviceFeeAmount:
-                        model == ProjectModel.labourRate &&
-                            feeType == ServiceFeeType.fixed
-                        ? double.tryParse(
-                            feeAmountCtrl.text.replaceAll(',', ''),
-                          )
-                        : null,
                   );
 
                   final openingVal = double.tryParse(
@@ -820,58 +494,6 @@ Future<void> _showProjectEditForm(
           ),
         ),
       ),
-    ),
-  );
-}
-
-/// Confirmation shown when the operator flips a project's model and the
-/// project already has ledger activity. Explains that P&L is recomputed
-/// under the new model and — when leaving Labour-Rate — that any posted
-/// service fee stays in the books. Returns true to proceed.
-Future<bool?> _confirmModelSwitch(
-  BuildContext context,
-  ProjectModel from,
-  ProjectModel to, {
-  required double spent,
-  required double received,
-  required double serviceFeeBooked,
-}) {
-  final strandedFee =
-      from == ProjectModel.labourRate && serviceFeeBooked > 0.01;
-  return showDialog<bool>(
-    context: context,
-    builder: (dCtx) => AlertDialog(
-      title: Text('Switch to ${to.label}?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'This project already has activity (${fmtMoney(spent)} spent, '
-            '${fmtMoney(received)} received). Profit and revenue will be '
-            'recomputed under the ${to.label} model.',
-          ),
-          if (strandedFee) ...[
-            const SizedBox(height: 12),
-            Text(
-              'Note: ${fmtMoney(serviceFeeBooked)} of service fee already '
-              'posted will remain in the ledger and keep counting as '
-              'income. Reverse those entries manually if that is not '
-              'intended.',
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dCtx, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dCtx, true),
-          child: const Text('Switch anyway'),
-        ),
-      ],
     ),
   );
 }

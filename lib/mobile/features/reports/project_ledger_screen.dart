@@ -85,9 +85,10 @@ class _ProjectLedgerPickerScreenState
                           decoration: _showArchived
                               ? TextDecoration.lineThrough
                               : null)),
-                  subtitle: Text('${p.model.label}'
-                      '${p.clientName != null ? ' · ${p.clientName}' : ''}'
-                      '${_showArchived ? ' · ARCHIVED' : ''}'),
+                  subtitle: Text([
+                    if (p.clientName != null) p.clientName!,
+                    if (_showArchived) 'ARCHIVED',
+                  ].join(' · ')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push(
                     context,
@@ -223,9 +224,8 @@ class _ProjectLedgerScreenState extends ConsumerState<ProjectLedgerScreen> {
           final totalCr = entries.fold<double>(0, (a, e) => a + e.credit);
           return LedgerView(
             title: widget.project.name,
-            subtitle: '${widget.project.model.label}'
-                '${widget.project.clientName != null ? ' · ${widget.project.clientName}' : ''}'
-                ' · Period: ${formatPeriod(_from, _to)}',
+            subtitle: '${widget.project.clientName != null ? '${widget.project.clientName} · ' : ''}'
+                'Period: ${formatPeriod(_from, _to)}',
             rows: rows,
             totalLabel: 'Net Cost-Side Position',
             totalValue: total,

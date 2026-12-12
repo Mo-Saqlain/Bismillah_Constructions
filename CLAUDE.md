@@ -100,11 +100,17 @@ Setup `installer/bismillah.iss`).
 
 ## Non-obvious design decisions
 
-- **PoC cost-recovery, not percentage-of-completion proper.** For
-  active With-Material projects, revenue = `min(received, costs)`
-  not `costs / budget × contract`. The cost-recovery variant is
-  conservative — zero gross profit until close, no "fake profit"
-  from advance payments.
+- **Every project is treated the same; profit = received − spent.** The
+  With-Material / Labour-Rate split, the Labour-Rate service fee, and
+  project close (Mark as Closed / Reconcile & Archive and its gates) were
+  removed on request — the operator knows which job is which. Revenue is
+  net Project Revenue credits; there are no customer deposits and no loss
+  provision. What a project owes shows as a receivable (FIFO), what we owe
+  suppliers as a payable. The budget is a planning figure that only drives
+  the at-risk warning. `projects.model` / `projects.status` /
+  `service_fee_*` columns still exist (NOT NULL locally and on Supabase);
+  `Project.toMap` writes constants and nothing reads them. Legacy
+  service-fee rows still count as income and can still be edited.
 - **Net Worth balance sheet, no equity plug.** `Assets − Liabilities
   = Net Worth`. Cumulative recognized profit is a cross-check memo,
   not an equity line. Net Worth and Accumulated Profit can diverge
@@ -113,12 +119,8 @@ Setup `installer/bismillah.iss`).
   per-invoice table. We walk costs and revenue credits in time order
   per project, banking prepayments to consume later costs before they
   queue as "owed". That's why dropping the Customer entity was viable.
-- **Monthly P&L Trend uses cumulative deltas, not per-month windows.**
-  A window-only `min(received-in-month, costs-in-month)` collapses to
-  0 in most months. Cumulative-delta keeps PoC's "match revenue to
-  costs" intact across the project's whole life; the per-month bucket
-  is the delta. `closeAsOf` is passed so a project archived this week
-  doesn't retroactively change what February looked like.
+- **Monthly P&L Trend uses cumulative deltas** of `incomeFigures(to:)`
+  snapshots, so it always reconciles with the lifetime Income Statement.
 - **Supplier `category` is a UI filter only — never a ledger input.**
   `SupplierCategory.{labor,material,both}` (plus legacy `null`) decides
   which transaction pickers and ledgers a supplier appears in; it has
@@ -131,15 +133,6 @@ Setup `installer/bismillah.iss`).
   `null`; use `SupplierCategory.suppliesLabour` / `.suppliesMaterial`
   (which both accept `both`) rather than `== labor` / `== material` when
   filtering, or a `both` supplier silently drops out of one side.
-- **Labour-Rate service fee is either a percentage OR a fixed amount.**
-  `ServiceFeeType.{percent,fixed}` on the project. **`Project.serviceFeeOn(totalSpent)`
-  is the single source of truth for the fee math** — fixed returns the
-  flat `serviceFeeAmount` regardless of spend; percent returns
-  `serviceFeePercent%` of spend. `labourRateCloseSummary` mirrors it.
-  A fixed fee can leave the customer owing the shortfall (fee + costs >
-  received); the LR archive gate (`ledgerNet == 0`) still enforces
-  settlement, unchanged, because the fee is posted the same way (Dr
-  Project Revenue / Cr Service Fee Income).
 - **Desktop expense sheets post row by row, not atomically.** The Material
   and Labour sheets (`desktop/screens/expense_sheet_screen.dart`, logic in
   `shared/data/services/expense_sheet_service.dart`) replace the single
@@ -152,7 +145,17 @@ Setup `installer/bismillah.iss`).
   1 ms apart (clamped to the chosen day) so ledger order = sheet order,
   which FIFO aging and the labour smart-settle depend on. Memo text comes
   from `shared/core/txn_memo.dart`, shared with the single form. Editing a
-  saved entry from History still opens the single form.
+  saved entry from History still opens the single form. Rows default to
+  **on credit**; the wallet picker only appears once the row's Cash box is
+  ticked. Supplier, material / labour type and wallet can be quick-added
+  from the row ("+").
+- **Mobile Labour is one form.** The picker offers a single "Labour"
+  entry (`TxnKind.labourCredit`); the form's Cash box flips the effective
+  kind to `labourPayment` (`_k` is derived from `_labourPaid`). Material
+  Buy uses the same Cash box for counter purchases. The box is locked
+  when editing a labour entry. Quick-add dialogs live in
+  `mobile/features/common/quick_add.dart`, shared with the desktop
+  sheets.
 - **WhatsApp-on-transaction is a deep link, not an API.** After a
   transaction saves, `_maybePromptWhatsApp` offers to open WhatsApp
   (`wa.me/<number>?text=…` via `url_launcher`) pre-filled to the
@@ -265,18 +268,16 @@ Setup `installer/bismillah.iss`).
 ## Where things live
 
 - **Chart of accounts** — `lib/shared/core/constants.dart` → `Accounts`.
-  Also holds the `ServiceFeeType` and `ChangeAction` enums.
+  Also holds the `ChangeAction` enum.
 - **Single ledger writer** — `lib/shared/data/repositories/ledger_repository.dart`.
-- **Result classes** — same file's `part` — `ledger_repository_models.dart`
-  (`LabourRateClose` carries `feeType`).
+- **Result classes** — same file's `part` — `ledger_repository_models.dart`.
 - **Provider barrel** — `lib/shared/providers/providers.dart` re-exports every
   provider. Always import the barrel, not the split files.
 - **AccountSummary** — `lib/shared/providers/account_summary.dart`. Every
   derived dashboard number.
 - **Cash Runway** — `lib/shared/providers/cash_runway.dart`.
 - **Entities + operational memory** — `entity_repository.dart` owns
-  suppliers, banks, projects (incl. `whatsapp`, `serviceFeeType`,
-  `serviceFeeAmount`), material/labour type defs, counter entities,
+  suppliers, banks, projects (incl. `whatsapp`), material/labour type defs, counter entities,
   notes, follow-ups, the `change_log` writer (`logChange`), and the
   cloud-sync cursors (incl. `resetPullCursors` / `resetPushCursors`).
 - **Searchable pickers** — `lib/mobile/features/common/searchable_dropdown.dart`
@@ -329,7 +330,7 @@ Setup `installer/bismillah.iss`).
 
 ## Test-running notes
 
-- `flutter test` runs everything (currently 113 tests).
+- `flutter test` runs everything (currently 161 tests).
 - Tests use `sqflite_common_ffi` with an in-memory or temp-file DB.
   Schema is applied via `LocalDb.applySchemaForTests` so production
   migrations are exercised on every run.

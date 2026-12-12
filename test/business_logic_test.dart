@@ -36,16 +36,11 @@ Future<String> _supplier(String name) async =>
     (await _entityRepo.createSupplier(name: name)).id;
 
 Future<String> _project(String name,
-    {ProjectModel model = ProjectModel.withMaterial,
-    String? clientName,
-    double? budget,
-    double? serviceFeePercent}) async {
+    {String? clientName, double? budget}) async {
   final p = await _entityRepo.createProject(
     name: name,
-    model: model,
     clientName: clientName,
     budget: budget,
-    serviceFeePercent: serviceFeePercent,
   );
   return p.id;
 }
@@ -56,56 +51,10 @@ void main() {
   tearDown(() async => _db.close());
 
   // ───────────────────────────────────────────────────────────────────────
-  //  PoC revenue recognition — incomeFigures()
+  //  Revenue recognition — incomeFigures(): received − spent, every project
   // ───────────────────────────────────────────────────────────────────────
 
-  // ───────────────────────────────────────────────────────────────────────
-  //  Project model switch (With-Material <-> Labour-Rate, post-creation)
-  // ───────────────────────────────────────────────────────────────────────
-
-  group('Project model switch', () {
-    test('WM→LR re-derives recognition and persists the new model', () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('Flex Site', budget: 1000000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postMaterialBuy(
-          amount: 400000, projectId: pId, supplierId: sId);
-
-      // As With-Material: cost-recovery recognizes revenue up to costs.
-      final before = await _ledgerRepo.incomeFigures();
-      expect(before.wmRevenue, 400000);
-      expect(before.wmDeposit, 600000);
-      expect(before.lrDeposit, 0);
-
-      await _entityRepo.updateProjectFields(pId,
-          model: ProjectModel.labourRate);
-      expect((await _entityRepo.project(pId))!.model, ProjectModel.labourRate);
-
-      // Recognition re-derives with zero stored state: the WM cost-recovery
-      // revenue disappears and the customer money becomes an LR deposit.
-      final after = await _ledgerRepo.incomeFigures();
-      expect(after.wmRevenue, 0);
-      expect(after.wmDeposit, 0);
-      expect(after.lrDeposit, 600000);
-      expect(after.matCosts, 400000,
-          reason: 'costs are untouched by a reclassification');
-    });
-
-    test('A model switch is audited in the change log', () async {
-      final pId = await _project('Audited Site', budget: 500000);
-      final createRows = await _db
-          .query('change_log', where: 'entity_id = ?', whereArgs: [pId]);
-      expect(createRows.length, 1, reason: 'createProject logs one row');
-
-      await _entityRepo.updateProjectFields(pId,
-          model: ProjectModel.labourRate);
-
-      final afterRows = await _db
-          .query('change_log', where: 'entity_id = ?', whereArgs: [pId]);
-      expect(afterRows.length, 2, reason: 'the model switch adds an edit row');
-    });
-
+  group('Project edits', () {
     test('Ordinary field edits are NOT logged (no activity-log spam)',
         () async {
       final pId = await _project('Quiet Site', budget: 500000);
@@ -119,78 +68,50 @@ void main() {
     });
   });
 
-  group('PoC revenue recognition', () {
-    test('Active WM: 0 costs + 1M received → 0 revenue, 1M deposit', () async {
+  group('Revenue recognition', () {
+    test('Advance with no costs: all received is revenue', () async {
       final pId = await _project('Site A', budget: 1500000);
       await _ledgerRepo.postReceiveFromProject(
           amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
 
       final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmRevenue, 0,
-          reason: 'no costs incurred yet → no revenue recognized');
-      expect(f.wmDeposit, 1000000,
-          reason: 'received money is a deposit liability until earned');
-      expect(f.netProfit, 0,
-          reason: 'no fake profit from advance customer payments');
+      expect(f.revenue, 1000000);
+      expect(f.netProfit, 1000000);
     });
 
-    test('Active WM: 500K costs + 1M received → 500K revenue, 500K deposit',
-        () async {
+    test('Received − spent is the profit', () async {
       final sId = await _supplier('Steelco');
       final pId = await _project('Site A', budget: 1500000);
       await _ledgerRepo.postReceiveFromProject(
           amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
       await _ledgerRepo.postMaterialBuy(
-          amount: 500000, projectId: pId, supplierId: sId);
+          amount: 400000, projectId: pId, supplierId: sId);
 
       final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmRevenue, 500000,
-          reason: 'cost-recovery: revenue tracks costs');
-      expect(f.wmDeposit, 500000,
-          reason: 'unearned excess sits as deposit');
-      expect(f.matCosts, 500000);
-      expect(f.netProfit, 0,
-          reason: 'gross profit not booked until project closes');
+      expect(f.revenue, 1000000);
+      expect(f.matCosts, 400000);
+      expect(f.netProfit, 600000);
     });
 
-    test('Active WM: costs == received → revenue == costs, no deposit',
-        () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('Site A', budget: 1500000);
+    test('Spent more than received: loss + project receivable', () async {
+      final sId = await _supplier('Workforce');
+      final pId = await _project('Short Site');
       await _ledgerRepo.postReceiveFromProject(
-          amount: 800000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postMaterialBuy(
-          amount: 800000, projectId: pId, supplierId: sId);
-
-      final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmRevenue, 800000);
-      expect(f.wmDeposit, 0);
-    });
-
-    test('Closed WM: archive recognizes full contract revenue', () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('Site A', budget: 1000000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postMaterialBuy(
-          amount: 600000, projectId: pId, supplierId: sId);
-      await _ledgerRepo.postSupplierPay(
-          amount: 600000,
+          amount: 300000, projectId: pId, receivedInto: Accounts.cash);
+      await _ledgerRepo.postLabourPayment(
+          amount: 500000,
+          projectId: pId,
           supplierId: sId,
-          paidFrom: Accounts.cash,
-          projectId: pId);
-      await _entityRepo.archiveProject(pId);
+          paidFrom: Accounts.cash);
 
       final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmRevenue, 1000000,
-          reason: 'closed project recognizes full received as revenue');
-      expect(f.wmDeposit, 0);
-      // Net profit = 1M revenue − 600K costs = 400K
-      expect(f.netProfit, 400000);
+      expect(f.netProfit, -200000);
+      final r = await _ledgerRepo.receivablesTotals();
+      expect(r.projectsOwed, 200000,
+          reason: 'the uncovered spend is owed to us by the project');
     });
 
-    test('Loss provision: costs > budget books the excess immediately',
-        () async {
+    test('Over budget does not add any extra cost line', () async {
       final sId = await _supplier('Steelco');
       final pId = await _project('Tight Site', budget: 100000);
       await _ledgerRepo.postReceiveFromProject(
@@ -199,20 +120,8 @@ void main() {
           amount: 150000, projectId: pId, supplierId: sId);
 
       final f = await _ledgerRepo.incomeFigures();
-      // Costs (150K) > budget (100K) → 50K loss provision recognized
-      expect(f.lossProvision, 50000,
-          reason: 'GAAP/IFRS: future losses booked the moment they are probable');
-      expect(f.totalCosts, greaterThanOrEqualTo(150000 + 50000));
-    });
-
-    test('No loss provision when costs ≤ budget', () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('Healthy Site', budget: 1000000);
-      await _ledgerRepo.postMaterialBuy(
-          amount: 500000, projectId: pId, supplierId: sId);
-
-      final f = await _ledgerRepo.incomeFigures();
-      expect(f.lossProvision, 0);
+      expect(f.totalCosts, 150000);
+      expect(f.netProfit, -50000);
     });
 
     test('Projects at risk: ≥ 80% threshold, sorted by severity', () async {
@@ -241,54 +150,29 @@ void main() {
       expect(f.projectsAtRisk.any((r) => r.projectId == low), false);
     });
 
-    test('Labour-Rate: deposit owed back when received > costs', () async {
-      final sId = await _supplier('Workforce');
-      final pId = await _project('Labour Site',
-          model: ProjectModel.labourRate,
-          clientName: 'Acme',
-          serviceFeePercent: 10);
-
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 500000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postLabourPayment(
-          amount: 300000,
-          projectId: pId,
-          supplierId: sId,
-          paidFrom: Accounts.cash);
-
-      final f = await _ledgerRepo.incomeFigures();
-      // 500K received − 300K costs = 200K residual still owed back to customer
-      expect(f.lrDeposit, 200000);
-      // Service fee not yet posted — still 0
-      expect(f.serviceFees, 0);
-    });
-
-    test('Mixed WM + LR: aggregates both correctly', () async {
+    test('Multiple projects aggregate', () async {
       final sId1 = await _supplier('Steelco');
       final sId2 = await _supplier('Workforce');
-      final wm = await _project('WM Site', budget: 1000000);
-      final lr = await _project('LR Site',
-          model: ProjectModel.labourRate, serviceFeePercent: 10);
+      final a = await _project('Site A', budget: 1000000);
+      final b = await _project('Site B');
 
       await _ledgerRepo.postReceiveFromProject(
-          amount: 800000, projectId: wm, receivedInto: Accounts.cash);
+          amount: 800000, projectId: a, receivedInto: Accounts.cash);
       await _ledgerRepo.postMaterialBuy(
-          amount: 200000, projectId: wm, supplierId: sId1);
-
+          amount: 200000, projectId: a, supplierId: sId1);
       await _ledgerRepo.postReceiveFromProject(
-          amount: 300000, projectId: lr, receivedInto: Accounts.cash);
+          amount: 300000, projectId: b, receivedInto: Accounts.cash);
       await _ledgerRepo.postLabourPayment(
           amount: 250000,
-          projectId: lr,
+          projectId: b,
           supplierId: sId2,
           paidFrom: Accounts.cash);
 
       final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmRevenue, 200000, reason: 'PoC: only matched-by-cost portion');
-      expect(f.wmDeposit, 600000, reason: 'WM excess as deposit');
-      expect(f.lrDeposit, 50000, reason: 'LR residual after costs');
+      expect(f.revenue, 1100000);
       expect(f.matCosts, 200000);
       expect(f.labCosts, 250000);
+      expect(f.netProfit, 650000);
     });
 
     test('Per-project filtering: incomeFigures(projectId) scopes correctly',
@@ -391,115 +275,6 @@ void main() {
       final payable = await _ledgerRepo.supplierPayableBalance(sId);
       expect(labour, 2000, reason: 'cost stays at original credit amount');
       expect(payable, 1200, reason: '2000 owed − 800 paid = 1200 still owed');
-    });
-  });
-
-  // ───────────────────────────────────────────────────────────────────────
-  //  Archive gate — Budget vs Received mismatch (With-Material)
-  // ───────────────────────────────────────────────────────────────────────
-
-  group('Budget-mismatch archive gate', () {
-    test('WM received < budget → ProjectBudgetMismatchException', () async {
-      final pId = await _project('Underpaid', budget: 1500000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
-
-      expect(
-        () => _entityRepo.archiveProject(pId),
-        throwsA(isA<ProjectBudgetMismatchException>()
-            .having((e) => e.budget, 'budget', 1500000)
-            .having((e) => e.received, 'received', 1000000)
-            .having((e) => e.shortfall, 'shortfall', 500000)),
-      );
-    });
-
-    test('WM received == budget → archives cleanly', () async {
-      final pId = await _project('Exact', budget: 500000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 500000, projectId: pId, receivedInto: Accounts.cash);
-
-      await _entityRepo.archiveProject(pId);
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true);
-    });
-
-    test('WM received > budget (overpayment) → archives, deposit owed back',
-        () async {
-      final pId = await _project('Overpaid', budget: 500000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 700000, projectId: pId, receivedInto: Accounts.cash);
-
-      await _entityRepo.archiveProject(pId);
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true,
-          reason: 'overpayment is allowed — excess is a deposit liability');
-
-      final f = await _ledgerRepo.incomeFigures();
-      expect(f.wmDeposit, 200000,
-          reason: 'excess over budget is owed back to customer');
-    });
-
-    test('WM with no budget set → no gate, archives freely', () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('No budget'); // budget = null
-      await _ledgerRepo.postMaterialBuy(
-          amount: 1000, projectId: pId, supplierId: sId);
-      await _ledgerRepo.postSupplierPay(
-          amount: 1000,
-          supplierId: sId,
-          paidFrom: Accounts.cash,
-          projectId: pId);
-
-      await _entityRepo.archiveProject(pId);
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true);
-    });
-
-    test('Labour-Rate ignores budget gate even when underpaid', () async {
-      final sId = await _supplier('Workforce');
-      final pId = await _project('LR Site',
-          model: ProjectModel.labourRate,
-          clientName: 'Acme',
-          serviceFeePercent: 10,
-          budget: 1000000);
-      // Customer paid less than budget — LR doesn't care about budget.
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 500000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postLabourPayment(
-          amount: 500000,
-          projectId: pId,
-          supplierId: sId,
-          paidFrom: Accounts.cash);
-
-      await _entityRepo.archiveProject(pId);
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true);
-    });
-
-    test('Open supplier payable still blocks WM archive', () async {
-      final sId = await _supplier('Steelco');
-      final pId = await _project('Site A', budget: 100000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 100000, projectId: pId, receivedInto: Accounts.cash);
-      await _ledgerRepo.postMaterialBuy(
-          amount: 50000, projectId: pId, supplierId: sId);
-      // Note: supplier NOT paid → 50k still owed.
-
-      expect(
-        () => _entityRepo.archiveProject(pId),
-        throwsA(isA<ReconciliationException>()),
-      );
-    });
-
-    test('force: true bypasses both gates', () async {
-      final pId = await _project('Underpaid', budget: 1500000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
-
-      // Should NOT throw with force=true (used by data-repair flows).
-      await _entityRepo.archiveProject(pId, force: true);
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true);
     });
   });
 
@@ -672,35 +447,6 @@ void main() {
       // AFTER fix : labour=1500, payable=0.
       expect(await _ledgerRepo.accountBalance(Accounts.labourCosts.id), 1500);
       expect(await _ledgerRepo.supplierPayableBalance(sId), 0);
-    });
-
-    test('User scenario: 1.5M budget, 1M received, archive → mismatch dialog',
-        () async {
-      final pId = await _project('Site A', budget: 1500000);
-      await _ledgerRepo.postReceiveFromProject(
-          amount: 1000000, projectId: pId, receivedInto: Accounts.cash);
-
-      // The exception path the UI catches to show the "set budget to received"
-      // dialog.
-      Object? caught;
-      try {
-        await _entityRepo.archiveProject(pId);
-      } catch (e) {
-        caught = e;
-      }
-      expect(caught, isA<ProjectBudgetMismatchException>());
-      final mm = caught as ProjectBudgetMismatchException;
-      expect(mm.shortfall, 500000);
-
-      // Backend remediation path: user resizes the budget (now done via
-      // Manage → Edit Project rather than the archive dialog) and tries
-      // archive again.
-      await _entityRepo.updateProjectFields(pId, budget: mm.received);
-      await _entityRepo.archiveProject(pId);
-
-      final p = await _entityRepo.project(pId);
-      expect(p!.archived, true);
-      expect(p.budget, 1000000);
     });
 
     test(

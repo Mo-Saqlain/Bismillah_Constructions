@@ -30,20 +30,10 @@ class AccountSummary {
   final double materialCosts;
   final double labourCosts;
 
-  /// PoC-recognized contract revenue (cost-recovery for active jobs, full
-  /// contract on close). NOT raw projectRevenue credits — those would
-  /// inflate profit by booking customer deposits as earned income.
+  /// Money received from projects (see [LedgerRepository.incomeFigures]).
   final double revenue;
   final double serviceFeeIncome;
   final double personalDraw;
-
-  /// Sum of (costs - budget) across every project where actual costs
-  /// exceeded budget. Recognized as an immediate cost (FASB/IFRS).
-  final double lossProvision;
-
-  /// Customer money received but not yet earned — a liability we'd have
-  /// to refund / deliver work for. Sum of LR + With-Material deposits.
-  final double customerDeposits;
 
   /// Project-level loss warnings sourced from
   /// [LedgerRepository.incomeFigures].
@@ -63,8 +53,6 @@ class AccountSummary {
     required this.revenue,
     required this.serviceFeeIncome,
     required this.personalDraw,
-    required this.lossProvision,
-    required this.customerDeposits,
     required this.projectsAtRisk,
     required this.counterReceivables,
     required this.counterPayables,
@@ -88,7 +76,7 @@ class AccountSummary {
   double get netProfit =>
       revenue +
       serviceFeeIncome -
-      (materialCosts + labourCosts + personalDraw + lossProvision);
+      (materialCosts + labourCosts + personalDraw);
   double get equity => assets - liabilities;
 
   double get netPosition => counterReceivables - (payables + counterPayables);
@@ -127,8 +115,7 @@ final accountSummaryProvider = FutureProvider<AccountSummary>((ref) async {
   // agree.
   final receivables = await repo.receivablesTotals();
 
-  // PoC-recognized P&L figures — single source of truth shared with the
-  // Income Statement. Avoids fake profit from advance customer payments.
+  // P&L figures — single source of truth shared with the Income Statement.
   final income = await repo.incomeFigures();
 
   return AccountSummary(
@@ -139,11 +126,9 @@ final accountSummaryProvider = FutureProvider<AccountSummary>((ref) async {
     supplierOverpayments: receivables.suppliersOverpaid,
     materialCosts: income.matCosts,
     labourCosts: income.labCosts,
-    revenue: income.wmRevenue,
+    revenue: income.revenue,
     serviceFeeIncome: income.serviceFees,
     personalDraw: fixed[2],
-    lossProvision: income.lossProvision,
-    customerDeposits: income.totalDeposit,
     projectsAtRisk: income.projectsAtRisk,
     counterReceivables: counterRecv,
     counterPayables: counterPay,

@@ -77,48 +77,6 @@ class Accounts {
   static const systemCashLike = <Account>[cash];
 }
 
-enum ProjectModel { withMaterial, labourRate }
-
-extension ProjectModelX on ProjectModel {
-  String get label => switch (this) {
-        ProjectModel.withMaterial => 'With Material',
-        ProjectModel.labourRate => 'Labour Rate',
-      };
-  String get db => name;
-  static ProjectModel fromDb(String s) =>
-      ProjectModel.values.firstWhere((v) => v.name == s,
-          orElse: () => ProjectModel.withMaterial);
-}
-
-/// How a Labour-Rate project's service fee (the contractor's earnings) is
-/// calculated: a percentage of everything spent, or a flat rupee amount
-/// agreed up front regardless of spend.
-enum ServiceFeeType { percent, fixed }
-
-extension ServiceFeeTypeX on ServiceFeeType {
-  String get label => switch (this) {
-        ServiceFeeType.percent => 'Percentage of spend',
-        ServiceFeeType.fixed => 'Fixed amount',
-      };
-  String get db => name;
-  static ServiceFeeType fromDb(String? s) =>
-      ServiceFeeType.values.firstWhere((v) => v.name == s,
-          orElse: () => ServiceFeeType.percent);
-}
-
-enum ProjectStatus { active, closed }
-
-extension ProjectStatusX on ProjectStatus {
-  String get label => switch (this) {
-        ProjectStatus.active => 'Active',
-        ProjectStatus.closed => 'Closed',
-      };
-  String get db => name;
-  static ProjectStatus fromDb(String s) =>
-      ProjectStatus.values.firstWhere((v) => v.name == s,
-          orElse: () => ProjectStatus.active);
-}
-
 /// `both` is for a party who provides *both* labour and materials — e.g. a
 /// labour contractor who also supplies material on credit. It carries no
 /// ledger consequence (payables are scoped by `supplier_id`, never by
@@ -205,7 +163,7 @@ enum TxnKind {
   receiveFromProject,  // Dr Cash|Bank / Cr Project Revenue (direct receipt — no receivable phase)
   walletTransfer,      // Dr destination wallet / Cr source wallet
   personalDraw,        // Dr Personal Draw / Cr Cash|Bank (does NOT touch payables)
-  serviceFee,          // Dr Cash|Bank / Cr Service Fee Income (labour-rate model)
+  serviceFee,          // Dr Cash|Bank / Cr Service Fee Income (legacy; kept so old rows still render/edit)
 }
 
 extension TxnKindX on TxnKind {
@@ -238,7 +196,7 @@ extension TxnKindX on TxnKind {
         TxnKind.personalDraw =>
           'Money leaving cash, a wallet or a bank for non-construction use (personal expenses, transfers out, owner draw)',
         TxnKind.serviceFee =>
-          'Log service fee earned (% of project spend, labour-rate model)',
+          'Log service fee income received for a project (legacy)',
       };
 }
 

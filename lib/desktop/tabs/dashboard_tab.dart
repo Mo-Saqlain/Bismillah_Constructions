@@ -86,11 +86,6 @@ class DashboardTab extends ConsumerWidget {
                                 builder: (_) => const PayablesReceivablesScreen()),
                           ),
                         ),
-                        if (s.customerDeposits > 0)
-                          _Kpi(
-                              label: 'Customer Deposits',
-                              value: s.customerDeposits,
-                              negativeTint: true),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -378,9 +373,7 @@ class _AssetsLiabilitiesCard extends StatelessWidget {
     final assets = summary.liquidCash +
         summary.counterReceivables +
         summary.totalReceivables;
-    final liabilities = summary.payables +
-        summary.counterPayables +
-        summary.customerDeposits;
+    final liabilities = summary.payables + summary.counterPayables;
     final maxV = [assets, liabilities, 1.0].reduce((a, b) => a > b ? a : b);
     final pos = BalanceColors.positive(context);
     final neg = BalanceColors.negative(context);
@@ -448,13 +441,12 @@ class _IncomeVsCostsCard extends StatelessWidget {
     final income = summary.revenue + summary.serviceFeeIncome;
     final costs = summary.materialCosts +
         summary.labourCosts +
-        summary.personalDraw +
-        summary.lossProvision;
+        summary.personalDraw;
     final maxV = [income, costs, 1.0].reduce((a, b) => a > b ? a : b);
     final scheme = Theme.of(context).colorScheme;
 
     return _ChartShell(
-      title: 'Income vs Costs (recognized)',
+      title: 'Income vs Costs',
       trailing: Text('Net ${fmtSignedMoney(income - costs)}',
           style: TextStyle(
               fontSize: 12,

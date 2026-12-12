@@ -5,16 +5,15 @@ import 'package:bismillah_constructions/mobile/features/transactions/transaction
 
 /// Transaction kinds offered on mobile, in display order.
 ///
-/// Service Fee was removed — for Labour-Rate projects the fee is configured
-/// on the project itself (`Project.serviceFeePercent`) and posted
-/// automatically when the project is closed/reconciled, so a manual fee
-/// transaction is no longer a meaningful thing for the user to add.
+/// Service Fee is not offered: it belonged to the removed Labour-Rate
+/// project model. The kind still exists so legacy rows render and edit.
 ///
 /// Personal / Owner Draw is the canonical way to record cash leaving the
 /// construction system from any cash-like account (Cash, Wallet, Bank).
 const kPickerTxnKinds = <TxnKind>[
   TxnKind.materialBuy,
-  TxnKind.labourPayment,
+  // One "Labour" entry: the form's Cash box picks Labour Payment (ticked)
+  // or Labour on Credit (unticked, the default).
   TxnKind.labourCredit,
   TxnKind.supplierPay,
   TxnKind.receiveFromProject,
@@ -57,7 +56,7 @@ class TransactionKindTile extends StatelessWidget {
           backgroundColor: color.withValues(alpha: 0.15),
           child: Icon(_iconFor(kind), color: color),
         ),
-        title: Text(kind.label,
+        title: Text(kind == TxnKind.labourCredit ? 'Labour' : kind.label,
             style: const TextStyle(fontWeight: FontWeight.w600)),
         // Descriptive blurb dropped so the list stays compact under
         // large font/display scaling.

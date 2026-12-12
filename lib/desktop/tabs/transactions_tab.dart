@@ -31,7 +31,7 @@ class TransactionsTab extends ConsumerWidget {
             (_) => const TransactionHistoryScreen()),
         // Multi-row sheets replace the single Material Buy / Labour Payment /
         // Labour on Credit forms on desktop: the checkbox per row picks
-        // counter-vs-credit (material) or paid-vs-credit (labour). Editing
+        // cash-vs-credit (unticked = on credit). Editing
         // an existing entry from History still opens the single form.
         SubScreen(Icons.shopping_cart_outlined, 'Material Buy',
             (_) => const ExpenseSheetScreen(kind: ExpenseSheetKind.material)),
@@ -39,7 +39,6 @@ class TransactionsTab extends ConsumerWidget {
             (_) => const ExpenseSheetScreen(kind: ExpenseSheetKind.labour)),
         form(Icons.local_shipping_outlined, TxnKind.supplierPay),
         form(Icons.south_west, TxnKind.receiveFromProject),
-        form(Icons.percent_outlined, TxnKind.serviceFee),
         form(Icons.swap_horiz_outlined, TxnKind.walletTransfer),
         if (isAdmin)
           form(Icons.logout_outlined, TxnKind.personalDraw,
