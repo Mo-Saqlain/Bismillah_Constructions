@@ -131,6 +131,14 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
 
   bool get _editing => _voucherNo != null;
 
+  /// A saved sheet opens read-only, like the Access form. Edit unlocks it
+  /// and saving asks for confirmation first.
+  bool _locked = false;
+
+  /// The sheet on screen was opened from the saved records (not a new sheet
+  /// that is part-way saved after a failure), so saving changes it.
+  bool _openedSaved = false;
+
   bool get _dirty =>
       _removedTxnIds.isNotEmpty ||
       _rows.any((r) => r.changed) ||
@@ -241,7 +249,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       );
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || _locked) return;
     final filled = _rows.where((r) => !r.isBlank).toList();
     if (!_dirty) {
       _snack(filled.isEmpty
@@ -261,6 +269,15 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     }
     if (filled.isNotEmpty && !_formKey.currentState!.validate()) {
       _snack('Fix the highlighted fields first.');
+      return;
+    }
+    if (filled.isNotEmpty &&
+        _openedSaved &&
+        !await _confirm(
+            'Change this transaction?',
+            'Do you want to change transaction No. $_voucherNo? The ledgers '
+                'and balances will be updated.',
+            'Yes, change it')) {
       return;
     }
     setState(() => _saving = true);
@@ -389,6 +406,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   /// A blank sheet for a new voucher (the Access "new record").
   void _newSheet() {
     setState(() {
+      _locked = false;
+      _openedSaved = false;
       _replaceRows([]);
       _removedTxnIds.clear();
       _voucherId = null;
@@ -468,6 +487,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
         _removedTxnIds.clear();
         _voucherId = txns.first.voucherId;
         _voucherNo = no;
+        _locked = true;
+        _openedSaved = true;
         _projectId = projectId;
         _date = date ?? DateTime.now();
         _savedHeader = _headerPrint;
@@ -636,7 +657,12 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _header(scheme, projects),
+                  if (_locked) _lockedBanner(scheme),
+                  ExcludeFocus(
+                    excluding: _locked,
+                    child: AbsorbPointer(
+                        absorbing: _locked, child: _header(scheme, projects)),
+                  ),
                   _columnHeader(scheme),
                   Expanded(
                     child: ListView.builder(
@@ -646,7 +672,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
                           ? Align(
                               alignment: Alignment.centerLeft,
                               child: OutlinedButton.icon(
-                                onPressed: _saving ? null : _addRow,
+                                onPressed: _saving || _locked ? null : _addRow,
                                 icon: const Icon(Icons.add),
                                 label: const Text('Add row'),
                               ),
@@ -655,8 +681,15 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
                         key: _rows[i].key,
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: 6),
-                          child: _rowView(
-                              i, _rows[i], parties, wallets, materialTypes),
+                          // Per row, so the list still scrolls when locked.
+                          child: ExcludeFocus(
+                            excluding: _locked,
+                            child: AbsorbPointer(
+                              absorbing: _locked,
+                              child: _rowView(
+                                  i, _rows[i], parties, wallets, materialTypes),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -962,6 +995,30 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     ]);
   }
 
+  Widget _lockedBanner(ColorScheme scheme) => Container(
+        color: scheme.secondaryContainer,
+        padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline,
+                size: 18, color: scheme.onSecondaryContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Saved sheet No. $_voucherNo, read only. Click Edit to change '
+                'it.',
+                style: TextStyle(color: scheme.onSecondaryContainer),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => setState(() => _locked = false),
+              icon: const Icon(Icons.edit, size: 18),
+              label: const Text('Edit'),
+            ),
+          ],
+        ),
+      );
+
   Widget _stat(String label, String value, TextStyle ls, TextStyle vs) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [Text(label, style: ls), Text(value, style: vs)],
@@ -996,13 +1053,28 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
             ),
           ),
           const SizedBox(width: 12),
-          OutlinedButton.icon(
-            onPressed: _saving || (_editing ? !_dirty : count == 0)
-                ? null
-                : _clearAll,
-            icon: Icon(_editing ? Icons.undo : Icons.clear_all),
-            label: Text(_editing ? 'Undo changes' : 'Clear'),
-          ),
+          if (_locked)
+            FilledButton.icon(
+              onPressed: () => setState(() => _locked = false),
+              icon: const Icon(Icons.edit),
+              label: const Text('Edit'),
+            )
+          else ...[
+          // Unlocked but untouched: Cancel just locks it again.
+          if (_openedSaved && !_dirty)
+            OutlinedButton.icon(
+              onPressed: _saving ? null : () => setState(() => _locked = true),
+              icon: const Icon(Icons.close),
+              label: const Text('Cancel'),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: _saving || (_editing ? !_dirty : count == 0)
+                  ? null
+                  : _clearAll,
+              icon: Icon(_editing ? Icons.undo : Icons.clear_all),
+              label: Text(_editing ? 'Undo changes' : 'Clear'),
+            ),
           const SizedBox(width: 10),
           FilledButton.icon(
             onPressed: _saving || !_dirty ? null : _save,
@@ -1018,6 +1090,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
                     ? 'Save all'
                     : 'Save all ($count)'),
           ),
+          ],
         ],
       ),
     );

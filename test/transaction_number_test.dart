@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -7,6 +8,7 @@ import 'package:bismillah_constructions/shared/data/db/local_db.dart';
 import 'package:bismillah_constructions/shared/data/repositories/entity_repository.dart';
 import 'package:bismillah_constructions/shared/data/repositories/ledger_repository.dart';
 import 'package:bismillah_constructions/shared/data/services/expense_sheet_service.dart';
+import 'package:bismillah_constructions/shared/providers/providers.dart';
 
 void main() {
   sqfliteFfiInit();
@@ -265,5 +267,18 @@ void main() {
     expect(note('Cement'), isNull);
     expect(note('Cement · for the roof'), 'for the roof');
     expect(note('Bought at the market'), 'Bought at the market');
+  });
+
+  test('a user wallet reads by its name, not its id, archived ones too',
+      () async {
+    final meezan = await entities.createBank(name: 'Meezan Wallet');
+    expect(Accounts.byId(meezan.id).name, isNot('Meezan Wallet'),
+        reason: 'the fixed chart alone does not know user wallets');
+    final container = ProviderContainer(
+        overrides: [dbProvider.overrideWith((ref) async => db)]);
+    addTearDown(container.dispose);
+    await container.read(walletNamesProvider.future);
+    expect(Accounts.byId(meezan.id).name, 'Meezan Wallet');
+    expect(Accounts.byId(Accounts.cash.id).name, Accounts.cash.name);
   });
 }

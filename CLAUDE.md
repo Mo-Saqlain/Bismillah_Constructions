@@ -172,6 +172,16 @@ Setup `installer/bismillah.iss`).
   (`voucherIndex()` + `txnFormFamily`); typing a number of another kind
   offers to open it in its own form. Opening balances and reversals are
   numbered but have no form.
+- **Saved records open locked.** A form or Material sheet showing a saved
+  transaction is read-only (`AbsorbPointer` + `ExcludeFocus`, so neither
+  clicks nor Tab reach a field) until Edit is pressed, and saving an edit
+  asks "Do you want to change…?" first. History asks the same before a soft
+  delete or a reversal. Deliberate friction requested by the operator —
+  don't streamline it away.
+- **Wallet names come from `banks`, not the chart.** `Accounts.byId` only
+  knows fixed accounts; `walletNamesProvider` registers user wallet names
+  into it. A screen printing account names must watch that provider or it
+  shows a wallet's raw id.
 - **Material Buy's Cash box picks credit vs counter.** Unticked = on
   credit from the supplier; ticked = counter purchase from a wallet (no
   supplier). The form still handles legacy labour kinds for editing: its

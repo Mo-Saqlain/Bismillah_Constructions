@@ -103,9 +103,29 @@ void main() {
     expect(numberBox(tester), '1');
     expect(find.text('5000'), findsOneWidget);
 
+    // A saved record opens read-only; Edit unlocks it.
+    expect(find.text('Saved record, read only. Tap Edit to change it.'),
+        findsOneWidget);
+    expect(find.text('Update Transaction'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Edit'));
+    await tester.pump();
+
     await tester.enterText(find.text('5000'), '5500');
     await tester.pump();
     await tester.tap(find.text('Update Transaction'));
+    await tester.pumpAndSettle();
+    // Saving asks first; No leaves the ledger alone.
+    expect(find.text('Do you want to change transaction No. 1? The ledgers '
+        'and balances will be updated.'), findsOneWidget);
+    await tester.tap(find.text('No'));
+    await settle(tester);
+    await tester.runAsync(() async {
+      expect((await ledger.entriesForTransaction(first)).first.debit, 5000);
+    });
+
+    await tester.tap(find.text('Update Transaction'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes, change it'));
     await settle(tester, 30);
 
     expect(find.textContaining('No. 1 updated'), findsOneWidget);
@@ -154,11 +174,17 @@ void main() {
     await settle(tester, 25);
     expect(find.text('1 of 1'), findsOneWidget);
     expect(find.byType(Checkbox), findsNWidgets(2));
+    expect(find.text('Save changes'), findsNothing,
+        reason: 'a saved sheet opens read-only');
+    await tester.tap(find.widgetWithText(FilledButton, 'Edit'));
+    await tester.pump();
     expect(find.text('Save changes'), findsOneWidget);
 
     await tester.enterText(find.text('1000'), '1200');
     await tester.pump();
     await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes, change it'));
     await settle(tester, 30);
     expect(find.textContaining('No. 1 updated'), findsOneWidget);
 

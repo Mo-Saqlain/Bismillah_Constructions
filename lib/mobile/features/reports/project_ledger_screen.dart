@@ -185,6 +185,7 @@ class _ProjectLedgerScreenState extends ConsumerState<ProjectLedgerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(walletNamesProvider);
     ref.watch(ledgerVersionProvider);
     final entriesAsync = ref.watch(_projectEntriesProvider(_FilterKey(
       projectId: widget.project.id,

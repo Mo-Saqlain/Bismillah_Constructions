@@ -69,6 +69,10 @@ class _TransactionFormScreenState
   bool _saving = false;
   bool _loadingTxn = false;
 
+  /// A saved record opens read-only, like the Access form; Edit unlocks it
+  /// and saving asks for confirmation first.
+  late bool _locked = widget.editingTxnId != null;
+
   /// Material Buy "Cash" box. Unticked (default) = bought on credit from
   /// the supplier (`postMaterialBuy`); ticked = counter purchase paid from a
   /// wallet (`postMaterialCounter`), no supplier, and only then is the
@@ -153,6 +157,7 @@ class _TransactionFormScreenState
       _clearFields();
       _formKey = GlobalKey<FormState>();
       _editingTxnId = txnId;
+      _locked = txnId != null;
     });
     if (txnId != null) {
       await _loadExistingTxn();
@@ -292,8 +297,41 @@ class _TransactionFormScreenState
     super.dispose();
   }
 
+  /// The number of the record on screen, for messages.
+  String get _recordLabel {
+    final no = ref
+        .read(voucherIndexProvider)
+        .valueOrNull
+        ?.firstWhereOrNull((t) => t.transactionId == _editingTxnId)
+        ?.voucherNo;
+    return no == null ? 'this transaction' : 'transaction No. $no';
+  }
+
+  Future<bool> _confirmChange() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.edit_note),
+        title: const Text('Change this transaction?'),
+        content: Text('Do you want to change $_recordLabel? The ledgers and '
+            'balances will be updated.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Yes, change it')),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
   Future<void> _save() async {
+    if (_locked) return;
     if (!_formKey.currentState!.validate()) return;
+    if (_editingTxnId != null && !await _confirmChange()) return;
     if (_isWalletTransfer &&
         _cashLike != null &&
         _cashLike!.id == _transferTo?.id) {
@@ -771,6 +809,18 @@ class _TransactionFormScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_locked) ...[
+                _LockedBanner(onEdit: () => setState(() => _locked = false)),
+                const SizedBox(height: 12),
+              ],
+              // Read-only while locked: neither taps nor Tab reach a field.
+              ExcludeFocus(
+                excluding: _locked,
+                child: AbsorbPointer(
+                absorbing: _locked,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
               _RoutingSummary(
                   kind: _isMaterialBuy && _counterPurchase
                       ? TxnKind.materialCounter
@@ -1039,11 +1089,13 @@ class _TransactionFormScreenState
                 AsyncView<List<Account>>(
                   value: cashLike,
                   data: (accounts) {
-                    if (_cashLike != null &&
-                        !accounts.any((a) => a.id == _cashLike!.id)) {
-                      _cashLike = null;
-                    }
-                    _cashLike ??= accounts.firstOrNull;
+                    // A loaded entry's wallet comes from the chart lookup;
+                    // swap in the picker's own item (same id, real name) so
+                    // the field shows the wallet's name.
+                    _cashLike = _cashLike == null
+                        ? accounts.firstOrNull
+                        : accounts.firstWhereOrNull(
+                            (a) => a.id == _cashLike!.id);
                     return WithQuickAdd(
                       tooltip: 'New wallet / bank',
                       onAdd: _quickAddWallet,
@@ -1076,9 +1128,12 @@ class _TransactionFormScreenState
                       return const Text(
                           'Add at least 2 banks/wallets to transfer between them.');
                     }
-                    _transferTo ??= accounts.firstWhere(
-                        (a) => a.id != _cashLike?.id,
-                        orElse: () => accounts.first);
+                    _transferTo = (_transferTo == null
+                            ? null
+                            : accounts.firstWhereOrNull(
+                                (a) => a.id == _transferTo!.id)) ??
+                        accounts.firstWhere((a) => a.id != _cashLike?.id,
+                            orElse: () => accounts.first);
                     return SearchableDropdown<Account>(
                       value: _transferTo,
                       items: accounts,
@@ -1114,24 +1169,55 @@ class _TransactionFormScreenState
                 maxLines: 3,
                 minLines: 2,
               ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(
-                  _saving
-                      ? 'Saving…'
-                      : (_editingTxnId != null
-                          ? 'Update Transaction'
-                          : 'Save Transaction'),
+                  ],
                 ),
               ),
+              ),
+              const SizedBox(height: 24),
+              if (_locked)
+                FilledButton.icon(
+                  onPressed: () => setState(() => _locked = false),
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Edit'),
+                )
+              else
+                Row(
+                  children: [
+                    if (_editingTxnId != null) ...[
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _saving
+                              ? null
+                              : () => _openRecord(_editingTxnId),
+                          icon: const Icon(Icons.close),
+                          label: const Text('Cancel'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.check),
+                        label: Text(
+                          _saving
+                              ? 'Saving…'
+                              : (_editingTxnId != null
+                                  ? 'Update Transaction'
+                                  : 'Save Transaction'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
               const _OfflineNote(),
             ],
@@ -1203,6 +1289,42 @@ class _RoutingSummary extends StatelessWidget {
           const SizedBox(height: 4),
           Text('Dr  ${r.dr}'),
           Text('     Cr  ${r.cr}'),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown above a saved record while it is read-only.
+class _LockedBanner extends StatelessWidget {
+  const _LockedBanner({required this.onEdit});
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.lock_outline,
+              size: 18, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Saved record, read only. Tap Edit to change it.',
+              style: TextStyle(color: scheme.onSecondaryContainer),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit, size: 18),
+            label: const Text('Edit'),
+          ),
         ],
       ),
     );

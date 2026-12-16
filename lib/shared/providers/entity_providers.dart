@@ -53,6 +53,19 @@ final archivedBanksProvider = FutureProvider<List<Bank>>((ref) async {
   return repo.archivedBanks();
 });
 
+/// Teaches [Accounts.byId] the names of the user's wallets and banks
+/// (archived too, so old entries still read right). Screens that print
+/// account names watch this so they rebuild once the names are known.
+final walletNamesProvider = FutureProvider<Map<String, String>>((ref) async {
+  ref.watch(ledgerVersionProvider);
+  final repo = await ref.watch(entityRepoProvider.future);
+  final names = {
+    for (final b in await repo.banks(includeArchived: true)) b.id: b.name,
+  };
+  Accounts.registerWalletNames(names);
+  return names;
+});
+
 /// Cash-like accounts for the transaction form / dashboard.
 /// Combines the system Cash + Supervisor Float with every user-defined bank.
 final cashLikeAccountsProvider =

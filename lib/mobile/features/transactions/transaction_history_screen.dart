@@ -46,6 +46,7 @@ class _TransactionHistoryScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(walletNamesProvider);
     final entries = _showDeleted
         ? ref.watch(allEntriesIncludingDeletedProvider)
         : ref.watch(allEntriesProvider);
@@ -334,6 +335,25 @@ class _TransactionHistoryScreenState
     await openTransactionNumber(context, ref, no);
   }
 
+  Future<bool> _confirmAction(
+      BuildContext context, String title, String body, String ok) async {
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('No')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
   void _showActions(
     BuildContext context,
     WidgetRef ref,
@@ -457,6 +477,17 @@ class _TransactionHistoryScreenState
                   onTap: () async {
                     final messenger = ScaffoldMessenger.of(context);
                     if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    if (!context.mounted ||
+                        !await _confirmAction(
+                          context,
+                          'Delete this transaction?',
+                          'Do you want to delete it? It leaves the ledgers and '
+                              'balances, and can be restored with "Show '
+                              'deleted".',
+                          'Yes, delete it',
+                        )) {
+                      return;
+                    }
                     try {
                       final ledger = await ref.read(ledgerRepoProvider.future);
                       await ledger.softDeleteTransaction(txnId);
@@ -496,6 +527,16 @@ class _TransactionHistoryScreenState
                   onTap: () async {
                     final messenger = ScaffoldMessenger.of(context);
                     if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    if (!context.mounted ||
+                        !await _confirmAction(
+                          context,
+                          'Reverse this transaction?',
+                          'Do you want to post a reversing entry? It cancels '
+                              'this transaction out in the ledgers.',
+                          'Yes, reverse it',
+                        )) {
+                      return;
+                    }
                     try {
                       final ledger = await ref.read(ledgerRepoProvider.future);
                       await ledger.postReversal(txnId);

@@ -30,6 +30,7 @@ class ChangeLogScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(walletNamesProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isSuperuser = currentUser?.isAdmin == true;
 

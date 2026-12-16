@@ -69,8 +69,17 @@ class Accounts {
           AccountType.asset);
     }
     return all.firstWhere((a) => a.id == id,
-        orElse: () => Account(id, id, AccountType.asset));
+        orElse: () => Account(id, _walletNames[id] ?? id, AccountType.asset));
   }
+
+  /// Names of the user's own wallets / banks (rows in `banks`, archived
+  /// included), which the fixed chart above doesn't know. Kept current by
+  /// `walletNamesProvider`; without it [byId] shows a wallet's raw id.
+  static final Map<String, String> _walletNames = {};
+
+  static void registerWalletNames(Map<String, String> names) => _walletNames
+    ..clear()
+    ..addAll(names);
 
   /// System cash-like wallet ALWAYS available (just Cash). User-defined
   /// banks are appended at runtime via `cashLikeAccountsProvider`.
