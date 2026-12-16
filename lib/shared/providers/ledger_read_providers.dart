@@ -17,6 +17,14 @@ final allEntriesProvider = FutureProvider<List<JournalEntry>>((ref) async {
   return repo.allEntries();
 });
 
+/// Every numbered transaction, for the record navigator on each form and
+/// "go to number" (see [LedgerRepository.voucherIndex]).
+final voucherIndexProvider = FutureProvider<List<VoucherTxn>>((ref) async {
+  ref.watch(ledgerVersionProvider);
+  final repo = await ref.watch(ledgerRepoProvider.future);
+  return repo.voucherIndex();
+});
+
 final allEntriesIncludingDeletedProvider =
     FutureProvider<List<JournalEntry>>((ref) async {
   ref.watch(ledgerVersionProvider);

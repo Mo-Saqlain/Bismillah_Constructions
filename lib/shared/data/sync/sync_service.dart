@@ -294,6 +294,9 @@ class SyncService {
           // parent may have just arrived in the pulls above (or via a re-push
           // from the device that owns it). Runs last so parents are present.
           await _flushPending();
+          // Two devices can hand out the same transaction number while
+          // apart; renumber the loser so a number finds one transaction.
+          await _ledger.repairVoucherNumbers();
           // Establish the live Realtime subscriptions once the first full
           // pull has completed, so subsequent remote edits stream in live.
           await _ensureRealtime(client, tenantId);
@@ -612,6 +615,7 @@ class SyncService {
       if (applied > 0) {
         _dataChangedCtrl.add(null);
         await _flushPending();
+        if (table == 'journal_entries') await _ledger.repairVoucherNumbers();
       }
     } catch (e) {
       if (!_isDatabaseClosed(e)) {

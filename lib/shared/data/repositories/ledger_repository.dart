@@ -10,6 +10,7 @@ import 'package:bismillah_constructions/shared/data/models/change_log.dart';
 import 'package:bismillah_constructions/shared/data/models/journal_entry.dart';
 import 'package:bismillah_constructions/shared/data/models/material_escalation.dart';
 import 'package:bismillah_constructions/shared/data/models/material_item.dart';
+import 'package:bismillah_constructions/shared/data/models/txn_classify.dart';
 
 // Result classes (CashFlowSummary, IncomeFigures, AgingReport, etc.)
 // live in this part file so the main repository file stays focused on
@@ -102,6 +103,7 @@ class LedgerRepository {
     String? supplierId,
     String? description,
     DateTime? createdAt,
+    String? voucherId,
   }) async {
     if (amount <= 0) {
       throw ArgumentError('Amount must be positive (got $amount).');
@@ -113,6 +115,8 @@ class LedgerRepository {
     final cashLikeIds = await cashLikeAccountIds();
 
     await _db.transaction((txn) async {
+      final vId = voucherId ?? txnId;
+      final vNo = await _voucherNoFor(txn, vId);
       final debitRow = JournalEntry(
         id: _uuid.v4(),
         transactionId: txnId,
@@ -123,6 +127,8 @@ class LedgerRepository {
         credit: 0,
         description: description,
         createdAt: now,
+        voucherNo: vNo,
+        voucherId: vId,
       ).toMap();
       final creditRow = JournalEntry(
         id: _uuid.v4(),
@@ -134,6 +140,8 @@ class LedgerRepository {
         credit: amount,
         description: description,
         createdAt: now,
+        voucherNo: vNo,
+        voucherId: vId,
       ).toMap();
       await txn.insert('journal_entries', debitRow);
       await txn.insert('journal_entries', creditRow);
@@ -170,6 +178,29 @@ class LedgerRepository {
 
     _fireCommit();
     return txnId;
+  }
+
+  /// The number for a new transaction in voucher [voucherId]: the voucher's
+  /// existing number when it already has rows (later lines of a Material
+  /// sheet), else the next free one. Runs inside the posting transaction so
+  /// two posts can't read the same maximum.
+  static Future<int> _voucherNoFor(
+      DatabaseExecutor txn, String voucherId) async {
+    final existing = await txn.rawQuery(
+      'SELECT voucher_no FROM journal_entries '
+      'WHERE voucher_id = ? AND voucher_no IS NOT NULL LIMIT 1',
+      [voucherId],
+    );
+    if (existing.isNotEmpty) {
+      return (existing.first['voucher_no'] as num).toInt();
+    }
+    return _nextVoucherNo(txn);
+  }
+
+  static Future<int> _nextVoucherNo(DatabaseExecutor txn) async {
+    final r = await txn.rawQuery(
+        'SELECT COALESCE(MAX(voucher_no), 0) + 1 AS n FROM journal_entries');
+    return (r.first['n'] as num).toInt();
   }
 
   /// Keeps any opening balance strictly before a (possibly backdated)
@@ -215,10 +246,12 @@ class LedgerRepository {
     required String supplierId,
     String? description,
     DateTime? createdAt,
+    String? voucherId,
   }) {
     _assertNonEmpty(projectId, 'projectId');
     _assertNonEmpty(supplierId, 'supplierId');
     return _post(
+      voucherId: voucherId,
       debitAccount: Accounts.materialCosts,
       creditAccount: Accounts.supplierPayables,
       amount: amount,
@@ -235,10 +268,12 @@ class LedgerRepository {
     required Account paidFrom,
     String? description,
     DateTime? createdAt,
+    String? voucherId,
   }) async {
     _assertNonEmpty(projectId, 'projectId');
     await _assertCashLike(paidFrom);
     return _post(
+      voucherId: voucherId,
       debitAccount: Accounts.materialCosts,
       creditAccount: paidFrom,
       amount: amount,
@@ -792,6 +827,7 @@ class LedgerRepository {
     final newTxnId = _uuid.v4();
     final now = DateTime.now().toUtc();
     await _db.transaction((txn) async {
+      final vNo = await _nextVoucherNo(txn);
       await txn.insert(
           'journal_entries',
           JournalEntry(
@@ -804,6 +840,8 @@ class LedgerRepository {
             credit: amount,
             description: desc,
             createdAt: now,
+            voucherNo: vNo,
+            voucherId: newTxnId,
           ).toMap());
       await txn.insert(
           'journal_entries',
@@ -817,6 +855,8 @@ class LedgerRepository {
             credit: 0,
             description: desc,
             createdAt: now,
+            voucherNo: vNo,
+            voucherId: newTxnId,
           ).toMap());
     });
     _fireCommit();
@@ -958,6 +998,80 @@ class LedgerRepository {
     return rows.map(JournalEntry.fromMap).toList();
   }
 
+  // -------------------- Transaction numbers --------------------
+
+  /// Every numbered transaction, in number order (then ledger order within
+  /// a multi-row voucher). Feeds the record navigator and "go to number".
+  Future<List<VoucherTxn>> voucherIndex() async {
+    final rows = await _db.query(
+      'journal_entries',
+      where: 'voucher_no IS NOT NULL',
+      orderBy: 'voucher_no, created_at, transaction_id',
+    );
+    final cashIds = Set<String>.from(await cashLikeAccountIds());
+    final byTxn = <String, List<JournalEntry>>{};
+    for (final r in rows) {
+      final e = JournalEntry.fromMap(r);
+      (byTxn[e.transactionId] ??= []).add(e);
+    }
+    return [
+      for (final legs in byTxn.values)
+        VoucherTxn(
+          transactionId: legs.first.transactionId,
+          voucherNo: legs.first.voucherNo!,
+          voucherId: legs.first.voucherId ?? legs.first.transactionId,
+          kind: txnFormFamily(inferTxnKind(legs, cashIds)),
+          isOpening: legs.any(
+              (e) => e.description?.startsWith('Opening balance') ?? false),
+          isReversal: legs.any(
+              (e) => e.description?.startsWith('Reversal of txn') ?? false),
+          isDeleted: legs.every((e) => e.deleted),
+          createdAt: legs.first.createdAt,
+        ),
+    ];
+  }
+
+  /// Fixes numbers after a sync. Two devices that each saved a transaction
+  /// while out of touch can hand out the same number; the voucher with the
+  /// smaller [JournalEntry.voucherId] keeps it and the others move to fresh
+  /// numbers. Every device picks the same loser, and the renumbered rows
+  /// push (the update bumps `updated_at`), so the devices converge. Rows
+  /// pulled from an older app version without a number get one too.
+  /// Returns how many vouchers were renumbered.
+  Future<int> repairVoucherNumbers() async {
+    var changed = 0;
+    await _db.transaction((txn) async {
+      final unnumbered = await txn.rawQuery(
+          'SELECT 1 FROM journal_entries WHERE voucher_no IS NULL LIMIT 1');
+      if (unnumbered.isNotEmpty) {
+        await LocalDb.backfillVoucherNumbers(txn);
+        changed++;
+      }
+      final clashes = await txn.rawQuery(
+        'SELECT voucher_no FROM journal_entries WHERE voucher_no IS NOT NULL '
+        'GROUP BY voucher_no HAVING COUNT(DISTINCT voucher_id) > 1',
+      );
+      for (final c in clashes) {
+        final no = c['voucher_no'];
+        final ids = await txn.rawQuery(
+          'SELECT DISTINCT voucher_id FROM journal_entries '
+          'WHERE voucher_no = ? ORDER BY voucher_id',
+          [no],
+        );
+        for (final v in ids.skip(1)) {
+          final next = await _nextVoucherNo(txn);
+          await txn.rawUpdate(
+            'UPDATE journal_entries SET voucher_no = ? WHERE voucher_id = ?',
+            [next, v['voucher_id']],
+          );
+          changed++;
+        }
+      }
+    });
+    if (changed > 0) _fireCommit();
+    return changed;
+  }
+
   /// Get material inventory item for a given transaction ID.
   Future<MaterialItem?> materialItemForTransaction(String transactionId) async {
     final rows = await _db.query(
@@ -1009,6 +1123,10 @@ class LedgerRepository {
         whereArgs: [transactionId],
       );
 
+      // The number is the transaction's identity for the operator; an edit
+      // never changes it.
+      final vNo = existingRows.first.voucherNo ?? await _nextVoucherNo(txn);
+      final vId = existingRows.first.voucherId ?? transactionId;
       final debitId =
           existingRows.firstWhereOrNull((e) => e.debit > 0)?.id ?? _uuid.v4();
       final creditId =
@@ -1030,6 +1148,8 @@ class LedgerRepository {
         credit: 0,
         description: description,
         createdAt: now,
+        voucherNo: vNo,
+        voucherId: vId,
       ).toMap();
 
       final creditRow = JournalEntry(
@@ -1042,6 +1162,8 @@ class LedgerRepository {
         credit: amount,
         description: description,
         createdAt: now,
+        voucherNo: vNo,
+        voucherId: vId,
       ).toMap();
 
       await txn.insert('journal_entries', debitRow);

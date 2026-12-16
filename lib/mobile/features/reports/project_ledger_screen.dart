@@ -13,7 +13,7 @@ import 'package:bismillah_constructions/mobile/features/common/ledger_view.dart'
 import 'package:bismillah_constructions/mobile/features/common/searchable_list.dart';
 import 'package:bismillah_constructions/mobile/features/common/trial_balance_card.dart';
 import 'package:bismillah_constructions/mobile/features/transactions/transaction_form_screen.dart';
-import 'package:bismillah_constructions/mobile/features/transactions/transaction_history_screen.dart';
+import 'package:bismillah_constructions/shared/data/models/txn_classify.dart';
 import 'package:bismillah_constructions/shared/core/export/csv_export.dart';
 import 'package:bismillah_constructions/shared/core/export/pdf_generator.dart';
 
@@ -132,6 +132,7 @@ class _ProjectLedgerScreenState extends ConsumerState<ProjectLedgerScreen> {
           : Accounts.byId(e.accountId).name;
       return LedgerRow(
         transactionId: e.transactionId,
+        number: e.voucherNo,
         date: e.createdAt,
         memo: memo,
         debit: e.debit,
@@ -158,7 +159,8 @@ class _ProjectLedgerScreenState extends ConsumerState<ProjectLedgerScreen> {
         'Particulars',
         'Debit',
         'Credit',
-        'Running'
+        'Running',
+        'No.'
       ],
       rows: [
         ['Period:', formatPeriod(_from, _to), '', '', ''],
@@ -169,6 +171,7 @@ class _ProjectLedgerScreenState extends ConsumerState<ProjectLedgerScreen> {
               r.debit > 0 ? r.debit.toStringAsFixed(2) : '',
               r.credit > 0 ? r.credit.toStringAsFixed(2) : '',
               r.balance.toStringAsFixed(2),
+              r.number?.toString() ?? '',
             ]),
       ],
     );

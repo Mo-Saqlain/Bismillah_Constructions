@@ -20,6 +20,17 @@ class JournalEntry {
   final int isDeleted;
   final DateTime? deletedAt;
 
+  /// The number the operator sees and searches by ("transaction no.").
+  /// Shared by every transaction in one voucher — a desktop Material sheet
+  /// saved in one go is one voucher. Null only on rows written before v24
+  /// and not yet backfilled.
+  final int? voucherNo;
+
+  /// Groups the transactions of one voucher. Equals [transactionId] for a
+  /// single-entry voucher. Lets sync tell a genuine multi-row voucher apart
+  /// from two devices that handed out the same [voucherNo] offline.
+  final String? voucherId;
+
   const JournalEntry({
     required this.id,
     required this.transactionId,
@@ -33,6 +44,8 @@ class JournalEntry {
     this.synced = 0,
     this.isDeleted = 0,
     this.deletedAt,
+    this.voucherNo,
+    this.voucherId,
   });
 
   bool get deleted => isDeleted == 1;
@@ -50,6 +63,8 @@ class JournalEntry {
         'synced': synced,
         'is_deleted': isDeleted,
         'deleted_at': deletedAt?.toUtc().toIso8601String(),
+        'voucher_no': voucherNo,
+        'voucher_id': voucherId,
       };
 
   /// Map without local-only columns — for pushing to Supabase.
@@ -76,5 +91,7 @@ class JournalEntry {
         deletedAt: m['deleted_at'] == null
             ? null
             : DateTime.parse(m['deleted_at'] as String),
+        voucherNo: (m['voucher_no'] as num?)?.toInt(),
+        voucherId: m['voucher_id'] as String?,
       );
 }

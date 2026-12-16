@@ -615,6 +615,7 @@ flutter analyze --no-fatal-infos              # static analysis
 | v21     | `app_users` + `access_requests` tables (synced) with bump triggers; default `admin` superuser seeded |
 | v22     | `change_log.username` — the acting user is stamped on every audit row |
 | v23     | `AFTER INSERT` triggers on every synced table normalise a `DEFAULT CURRENT_TIMESTAMP` `updated_at` (`YYYY-MM-DD HH:MM:SS`) to ISO-8601 UTC. The push query compares `updated_at > cursor` as TEXT and `' '` sorts before `'T'`, so new rows were skipped until the next UTC day. Existing rows normalised; zone-less local `app_users`/`access_requests` timestamps converted to UTC |
+| v24     | `journal_entries.voucher_no` (the transaction number shown in forms, History and ledgers) and `voucher_id` (groups the transactions of one voucher, e.g. a desktop Material sheet). Existing transactions numbered in ledger order (`created_at`, then `transaction_id`). Supabase: `0009_transaction_numbers.sql` |
 
 ---
 

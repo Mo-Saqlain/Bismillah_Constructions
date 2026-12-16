@@ -143,15 +143,35 @@ Setup `installer/bismillah.iss`).
   Material Buy form on desktop. Each row goes through the canonical
   `post*` method (so invariants 1 and 3 hold), but `_post` opens its own SQL transaction and sqflite can't nest
   them, so a sheet can't be one transaction. Instead every row is validated
-  before anything posts, and on a mid-sheet failure the saved rows are
-  removed from the grid so a retry can't double-post. Rows get timestamps
+  before anything posts, and on a mid-sheet failure the saved rows keep
+  their transaction ids in the grid (and the sheet its `voucher_id`), so a
+  retry updates them instead of double-posting. Rows get timestamps
   1 ms apart (clamped to the chosen day) so ledger order = sheet order,
   which FIFO aging depends on. Memo text comes
-  from `shared/core/txn_memo.dart`, shared with the single form. Editing a
-  saved entry from History still opens the single form. Rows default to
+  from `shared/core/txn_memo.dart`, shared with the single form; editing
+  reads the operator's note back out with `materialNoteFromMemo` so a
+  re-save doesn't wrap the memo twice. A saved sheet is one voucher (one
+  number); its record bar reopens it, and saving updates changed rows,
+  soft-deletes removed ones and posts added ones under the same number.
+  Editing a saved entry from History still opens the single form. Rows default to
   **on credit**; the wallet picker only appears once the row's Cash box is
   ticked. Supplier, material type and wallet can be quick-added from the
   row ("+").
+- **Transaction numbers (v24) are per voucher, handed out per device.**
+  `journal_entries.voucher_no` is the number the operator sees in forms,
+  History and every ledger; `voucher_id` groups the transactions of one
+  voucher (a desktop Material sheet; otherwise it equals `transaction_id`).
+  `_post` assigns `MAX+1` inside its SQL transaction (or the voucher's
+  existing number), `updateTransaction` keeps it, deletes leave gaps. There
+  is no server sequence, so two offline devices can both hand out N:
+  `repairVoucherNumbers()` runs after every pull and renumbers every
+  voucher but the smallest `voucher_id` — the same choice on every device,
+  and the bump trigger pushes the fix, so they converge. It also numbers
+  rows pulled without one. Every form has an Access-style record bar
+  (`common/record_navigator.dart`) stepping through its own kind
+  (`voucherIndex()` + `txnFormFamily`); typing a number of another kind
+  offers to open it in its own form. Opening balances and reversals are
+  numbered but have no form.
 - **Material Buy's Cash box picks credit vs counter.** Unticked = on
   credit from the supplier; ticked = counter purchase from a wallet (no
   supplier). The form still handles legacy labour kinds for editing: its
@@ -299,8 +319,9 @@ Setup `installer/bismillah.iss`).
   prompt lives in `transaction_form_screen.dart`.
 - **Backup / restore** — `lib/shared/data/services/backup_service.dart`; UI in
   `settings/backups_list_screen.dart` and `common/restore_gateway.dart`.
-- **Migrations** — `lib/shared/data/db/local_db.dart` `_migrate`. v1..v23
-  (v20 = the local-only `pending_pull` orphan-retry buffer; v23 = ISO `updated_at` on insert).
+- **Migrations** — `lib/shared/data/db/local_db.dart` `_migrate`. v1..v24
+  (v20 = the local-only `pending_pull` orphan-retry buffer; v23 = ISO `updated_at` on insert;
+  v24 = transaction numbers `voucher_no` / `voucher_id`, backfilled in ledger order).
 - **Cloud sync** — `lib/shared/data/sync/sync_service.dart` (`syncNow`,
   `fullRepull`, `fullRepush`, `diagnostics`, `SyncTableDiag`, plus the
   `pending_pull` buffer helpers `_bufferOrphans` / `_flushPending`).
@@ -308,7 +329,10 @@ Setup `installer/bismillah.iss`).
   `settings/settings_screen.dart`.
 - **Supabase schema** — `supabase/migrations/` (`0001_initial.sql` +
   `0002_material_quantity_optional.sql` + `0003_service_fee_fixed.sql`
-  + `0004_project_whatsapp.sql`); apply order matters.
+  + `0004_project_whatsapp.sql` … `0009_transaction_numbers.sql`); apply
+  order matters. 0009 must be applied before an app with schema v24 syncs,
+  and every device must run that version (an older build can't store the
+  pulled `voucher_no` column).
 - **Run-with-cloud helper** — `scripts/run_with_supabase.ps1` injects
   the Supabase URL/key as `--dart-define`s (from `secrets/dart_defines.json`).
 
@@ -332,7 +356,7 @@ Setup `installer/bismillah.iss`).
 
 ## Test-running notes
 
-- `flutter test` runs everything (currently 164 tests).
+- `flutter test` runs everything (currently 176 tests).
 - Tests use `sqflite_common_ffi` with an in-memory or temp-file DB.
   Schema is applied via `LocalDb.applySchemaForTests` so production
   migrations are exercised on every run.

@@ -15,7 +15,7 @@ class LocalDb {
   /// through [open], which routes through [_onCreate] / [_onUpgrade] like
   /// normal.
   @visibleForTesting
-  Future<void> applySchemaForTests(Database db) => _onCreate(db, 23);
+  Future<void> applySchemaForTests(Database db) => _onCreate(db, 24);
 
   Database? _db;
   String? _dbPath;
@@ -51,7 +51,7 @@ class LocalDb {
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 23,
+        version: 24,
         onConfigure: (db) async {
           await db.execute('PRAGMA foreign_keys = ON');
         },
@@ -174,7 +174,9 @@ class LocalDb {
         synced INTEGER NOT NULL DEFAULT 0,
         is_deleted INTEGER NOT NULL DEFAULT 0,
         deleted_at TEXT,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        voucher_no INTEGER,
+        voucher_id TEXT
       )
     ''');
 
@@ -259,6 +261,9 @@ class LocalDb {
     await db.execute('CREATE INDEX idx_je_synced ON journal_entries(synced)');
     await db.execute(
       'CREATE INDEX idx_je_deleted ON journal_entries(is_deleted)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_je_voucher_no ON journal_entries(voucher_no)',
     );
     await db.execute(
       'CREATE INDEX idx_cl_entity ON change_log(entity_type, entity_id)',
@@ -1026,6 +1031,45 @@ class LocalDb {
         }
       }
     }
+
+    if (oldVersion < 24) {
+      for (final col in ['voucher_no INTEGER', 'voucher_id TEXT']) {
+        try {
+          await db.execute('ALTER TABLE journal_entries ADD COLUMN $col');
+        } catch (_) {/* column may already exist on partial upgrades */}
+      }
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_je_voucher_no ON journal_entries(voucher_no)');
+      await backfillVoucherNumbers(db);
+    }
+  }
+
+  /// v24. Numbers every existing transaction in ledger order (date, then
+  /// id as a tie-break) so two devices holding the same rows hand out the
+  /// same numbers. Deleted transactions are numbered too, so restoring one
+  /// never collides with a later number.
+  static Future<void> backfillVoucherNumbers(DatabaseExecutor db) async {
+    final txns = await db.rawQuery(
+      'SELECT transaction_id, MIN(created_at) AS at FROM journal_entries '
+      'WHERE voucher_no IS NULL GROUP BY transaction_id '
+      'ORDER BY at, transaction_id',
+    );
+    if (txns.isEmpty) return;
+    final maxRow = await db.rawQuery(
+        'SELECT COALESCE(MAX(voucher_no), 0) AS m FROM journal_entries');
+    var next = ((maxRow.first['m'] as num?) ?? 0).toInt();
+    final batch = db.batch();
+    for (final t in txns) {
+      next++;
+      final id = t['transaction_id'] as String;
+      batch.rawUpdate(
+        'UPDATE journal_entries SET voucher_no = ?, '
+        'voucher_id = COALESCE(voucher_id, transaction_id) '
+        'WHERE transaction_id = ?',
+        [next, id],
+      );
+    }
+    await batch.commit(noResult: true);
   }
 
   static bool _hasZone(String iso) =>

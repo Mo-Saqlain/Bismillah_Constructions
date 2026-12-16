@@ -82,7 +82,7 @@ void main() {
     setUp(() async {
       db = await openDatabase(
         inMemoryDatabasePath,
-        version: 23,
+        version: 24,
         onCreate: (d, v) async => LocalDb.instance.applySchemaForTests(d),
       );
       entities = EntityRepository(db);
@@ -234,6 +234,7 @@ void main() {
           cashLikeAccountsProvider
               .overrideWith((ref) async => Accounts.systemCashLike),
           materialTypesProvider.overrideWith((ref) async => [cement]),
+          voucherIndexProvider.overrideWith((ref) async => []),
         ],
         child: MaterialApp(home: ExpenseSheetScreen()),
       ));
@@ -323,7 +324,7 @@ void main() {
       await tester.runAsync(() async {
         db = await openDatabase(
           inMemoryDatabasePath,
-          version: 23,
+          version: 24,
           onCreate: (d, v) async => LocalDb.instance.applySchemaForTests(d),
         );
         ledger = LedgerRepository(db);
@@ -387,7 +388,8 @@ void main() {
       await tester.tap(find.text('Save all (2)'));
       await settle(30);
 
-      expect(find.textContaining('Saved 2 entries'), findsOneWidget);
+      expect(find.textContaining('Saved as No. 1 · 2 entries'),
+          findsOneWidget);
       // Only the fresh trailing blank row is left.
       expect(find.byType(Checkbox), findsOneWidget);
 

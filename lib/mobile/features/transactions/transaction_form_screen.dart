@@ -11,9 +11,12 @@ import 'package:bismillah_constructions/shared/core/whatsapp.dart';
 import 'package:bismillah_constructions/shared/data/models/labour_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
+import 'package:bismillah_constructions/shared/data/models/txn_classify.dart';
+import 'package:bismillah_constructions/shared/data/repositories/ledger_repository.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/async_view.dart';
 import 'package:bismillah_constructions/mobile/features/common/quick_add.dart';
+import 'package:bismillah_constructions/mobile/features/common/record_navigator.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
 
 class TransactionFormScreen extends ConsumerStatefulWidget {
@@ -39,7 +42,17 @@ class TransactionFormScreen extends ConsumerStatefulWidget {
 
 class _TransactionFormScreenState
     extends ConsumerState<TransactionFormScreen> {
-  final _formKey = GlobalKey<FormState>();
+  /// Replaced on every record change so the fields rebuild from scratch
+  /// (validation errors and picker state from the previous record go away).
+  var _formKey = GlobalKey<FormState>();
+
+  /// The transaction on screen; null = a new, unsaved record. Starts as
+  /// [TransactionFormScreen.editingTxnId] and moves with the record bar.
+  late String? _editingTxnId = widget.editingTxnId;
+
+  /// [_fingerprint] when the record was opened, to warn before the record
+  /// bar throws away unsaved typing.
+  String _cleanPrint = '';
   final _amountCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
   final _workerCountCtrl = TextEditingController();
@@ -71,8 +84,80 @@ class _TransactionFormScreenState
   @override
   void initState() {
     super.initState();
-    if (widget.editingTxnId != null) {
+    if (_editingTxnId != null) {
       _loadExistingTxn();
+    } else {
+      _cleanPrint = _fingerprint();
+    }
+  }
+
+  TxnKind get _family => txnFormFamily(widget.kind);
+
+  String _fingerprint() => [
+        _amountCtrl.text,
+        _descCtrl.text,
+        _quantityCtrl.text,
+        _workerCountCtrl.text,
+        _projectId,
+        _supplierId,
+        fmtDate(_selectedDate),
+      ].join('|');
+
+  bool get _isDirty => !_loadingTxn && _fingerprint() != _cleanPrint;
+
+  void _clearFields() {
+    for (final c in [
+      _amountCtrl,
+      _descCtrl,
+      _workerCountCtrl,
+      _quantityCtrl,
+    ]) {
+      c.clear();
+    }
+    _projectId = null;
+    _supplierId = null;
+    _cashLike = null;
+    _transferTo = null;
+    _materialType = null;
+    _labourTypeName = null;
+    _selectedDate = DateTime.now();
+    _existingDrAccountId = null;
+    _counterPurchase = false;
+    _labourPaid = widget.kind == TxnKind.labourPayment;
+  }
+
+  /// Show another record ([txnId]) or a blank new one (null), the way the
+  /// Access form's record bar does. Asks first when typing would be lost.
+  Future<void> _openRecord(String? txnId, {bool force = false}) async {
+    if (_saving) return;
+    if (!force && _isDirty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Discard changes?'),
+          content: const Text(
+              'This record has changes that are not saved yet.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Keep editing')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Discard')),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    setState(() {
+      _clearFields();
+      _formKey = GlobalKey<FormState>();
+      _editingTxnId = txnId;
+    });
+    if (txnId != null) {
+      await _loadExistingTxn();
+    } else {
+      _cleanPrint = _fingerprint();
     }
   }
 
@@ -80,11 +165,15 @@ class _TransactionFormScreenState
     setState(() => _loadingTxn = true);
     try {
       final ledger = await ref.read(ledgerRepoProvider.future);
-      final entries = await ledger.entriesForTransaction(widget.editingTxnId!);
+      final entries = await ledger.entriesForTransaction(_editingTxnId!);
       if (entries.isEmpty) return;
 
       final dr = entries.firstWhereOrNull((e) => e.debit > 0) ?? entries.first;
       final cr = entries.firstWhereOrNull((e) => e.credit > 0) ?? entries.last;
+
+      if (_isLabourTxn) {
+        _labourPaid = cr.accountId != Accounts.supplierPayables.id;
+      }
 
       final drAcct = Accounts.byId(dr.accountId);
       final crAcct = Accounts.byId(cr.accountId);
@@ -111,19 +200,34 @@ class _TransactionFormScreenState
       }
 
       if (_isMaterialBuy) {
-        final matItem = await ledger.materialItemForTransaction(widget.editingTxnId!);
+        final matItem = await ledger.materialItemForTransaction(_editingTxnId!);
         if (matItem != null) {
           _materialType = matItem.materialType;
           if (matItem.quantity != null) {
-            _quantityCtrl.text = matItem.quantity.toString();
+            _quantityCtrl.text = trimZero(matItem.quantity!);
           }
+          final types = await ref.read(materialTypesProvider.future);
+          _descCtrl.text = materialNoteFromMemo(
+                dr.description,
+                materialType: matItem.materialType,
+                uom: types
+                        .firstWhereOrNull((t) => t.name == matItem.materialType)
+                        ?.uom ??
+                    '',
+                amount: dr.debit,
+                quantity: matItem.quantity,
+              ) ??
+              '';
         }
         if (_supplierId == null && _cashLike != null) {
           _counterPurchase = true;
         }
       }
     } finally {
-      if (mounted) setState(() => _loadingTxn = false);
+      if (mounted) {
+        setState(() => _loadingTxn = false);
+        _cleanPrint = _fingerprint();
+      }
     }
   }
 
@@ -232,12 +336,12 @@ class _TransactionFormScreenState
           // quantity / per-unit rate the user entered. The difference is
           // just the credit side: Supplier Payables (credit) vs Cash/Bank
           // (counter purchase).
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             final drAcct = Accounts.materialCosts;
             final crAcct =
                 _counterPurchase ? _cashLike! : Accounts.supplierPayables;
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: drAcct,
               creditAccount: crAcct,
               amount: amount,
@@ -251,7 +355,7 @@ class _TransactionFormScreenState
                   ? MaterialUnitX.fromDb(selType!.uom!)
                   : null,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             if (_counterPurchase) {
               txnId = await ledger.postMaterialCounter(
@@ -290,12 +394,12 @@ class _TransactionFormScreenState
               labourType: _labourTypeName,
               workers: int.tryParse(_workerCountCtrl.text.trim()),
               description: desc);
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             final drAcct = _existingDrAccountId == Accounts.supplierPayables.id
                 ? Accounts.supplierPayables
                 : Accounts.labourCosts;
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: drAcct,
               creditAccount: _cashLike!,
               amount: amount,
@@ -304,7 +408,7 @@ class _TransactionFormScreenState
               description: fullDesc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postLabourPayment(
                 amount: amount,
@@ -318,9 +422,9 @@ class _TransactionFormScreenState
           final n = int.tryParse(_workerCountCtrl.text.trim());
           final fullDesc = buildLabourMemo(
               labourType: _labourTypeName, workers: n, description: desc);
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: Accounts.labourCosts,
               creditAccount: Accounts.supplierPayables,
               amount: amount,
@@ -329,7 +433,7 @@ class _TransactionFormScreenState
               description: fullDesc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postLabourCredit(
                 amount: amount,
@@ -339,9 +443,9 @@ class _TransactionFormScreenState
                 createdAt: _selectedDate);
           }
         case TxnKind.supplierPay:
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: Accounts.supplierPayables,
               creditAccount: _cashLike!,
               amount: amount,
@@ -350,7 +454,7 @@ class _TransactionFormScreenState
               description: desc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postSupplierPay(
                 amount: amount,
@@ -361,9 +465,9 @@ class _TransactionFormScreenState
                 createdAt: _selectedDate);
           }
         case TxnKind.receiveFromProject:
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: _cashLike!,
               creditAccount: Accounts.projectRevenue,
               amount: amount,
@@ -371,7 +475,7 @@ class _TransactionFormScreenState
               description: desc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postReceiveFromProject(
                 amount: amount,
@@ -381,9 +485,9 @@ class _TransactionFormScreenState
                 createdAt: _selectedDate);
           }
         case TxnKind.walletTransfer:
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: _transferTo!,
               creditAccount: _cashLike!,
               amount: amount,
@@ -391,7 +495,7 @@ class _TransactionFormScreenState
                   desc ?? 'Transfer ${_cashLike!.name} → ${_transferTo!.name}',
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postWalletTransfer(
                 amount: amount,
@@ -401,16 +505,16 @@ class _TransactionFormScreenState
                 createdAt: _selectedDate);
           }
         case TxnKind.personalDraw:
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: Accounts.personalDraw,
               creditAccount: _cashLike!,
               amount: amount,
               description: desc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postPersonalDraw(
                 amount: amount,
@@ -419,9 +523,9 @@ class _TransactionFormScreenState
                 createdAt: _selectedDate);
           }
         case TxnKind.serviceFee:
-          if (widget.editingTxnId != null) {
+          if (_editingTxnId != null) {
             await ledger.updateTransaction(
-              transactionId: widget.editingTxnId!,
+              transactionId: _editingTxnId!,
               debitAccount: _cashLike!,
               creditAccount: Accounts.serviceFeeIncome,
               amount: amount,
@@ -429,7 +533,7 @@ class _TransactionFormScreenState
               description: desc,
               createdAt: _selectedDate,
             );
-            txnId = widget.editingTxnId!;
+            txnId = _editingTxnId!;
           } else {
             txnId = await ledger.postServiceFee(
                 amount: amount,
@@ -440,18 +544,23 @@ class _TransactionFormScreenState
           }
       }
       assert(txnId.isNotEmpty);
+      final wasEditing = _editingTxnId != null;
+      final no = (await ledger.entriesForTransaction(txnId))
+          .firstOrNull
+          ?.voucherNo;
 
       bumpLedger(ref);
       final svc = await ref.read(syncServiceFutureProvider.future);
       // ignore: unawaited_futures
       svc.syncNow();
       if (!mounted) return;
+      final noText = no == null ? '' : ' No. $no';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.editingTxnId != null
-                ? '${_k.label} updated'
-                : '${_k.label} saved',
+            wasEditing
+                ? '${_k.label}$noText updated'
+                : '${_k.label} saved as$noText',
           ),
         ),
       );
@@ -460,7 +569,12 @@ class _TransactionFormScreenState
       // Silently skipped when that party has no number on file.
       await _maybePromptWhatsApp(amount: amount, description: desc);
       if (!mounted) return;
-      if (widget.onSaved != null) {
+      final openedToEdit =
+          widget.editingTxnId != null && widget.onSaved == null;
+      if (wasEditing && !openedToEdit) {
+        // Reached with the record bar: stay on the record, like Access.
+        await _openRecord(txnId, force: true);
+      } else if (widget.onSaved != null) {
         widget.onSaved!();
       } else {
         Navigator.pop(context);
@@ -586,6 +700,53 @@ class _TransactionFormScreenState
     if (w != null && mounted) setState(() => _cashLike = w);
   }
 
+  Widget _recordBar() {
+    final index = ref.watch(voucherIndexProvider).valueOrNull ?? const [];
+    final records = recordsOf(index, _family);
+    final pos = _editingTxnId == null
+        ? null
+        : records.indexWhere((r) => r.transactionId == _editingTxnId);
+    final current = pos == null || pos < 0 ? null : records[pos];
+    // A multi-row voucher (desktop Material sheet) opens here one line at a
+    // time; say which line so the number isn't mistaken for a duplicate.
+    final lines = current == null
+        ? const <VoucherTxn>[]
+        : records.where((r) => r.voucherNo == current.voucherNo).toList();
+    final busy = _saving || _loadingTxn;
+    void go(int i) => _openRecord(records[i].transactionId);
+    return RecordNavigatorBar(
+      number: current?.voucherNo,
+      position: current == null ? null : pos! + 1,
+      count: records.length,
+      noun: _family.label,
+      note: lines.length > 1
+          ? 'line ${lines.indexOf(current!) + 1} of ${lines.length}'
+          : null,
+      onFirst: busy || records.isEmpty || pos == 0 ? null : () => go(0),
+      onPrevious: busy || records.isEmpty || pos == 0
+          ? null
+          : () => go(current == null ? records.length - 1 : pos! - 1),
+      onNext: busy || current == null
+          ? null
+          : () => pos! + 1 < records.length
+              ? go(pos + 1)
+              : _openRecord(null),
+      onLast: busy || records.isEmpty || pos == records.length - 1
+          ? null
+          : () => go(records.length - 1),
+      onNew: busy || _editingTxnId == null ? null : () => _openRecord(null),
+      onGoTo: busy
+          ? null
+          : (no) => openTransactionNumber(
+                context,
+                ref,
+                no,
+                family: _family,
+                onSameForm: (t) => _openRecord(t.transactionId),
+              ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final projects = ref.watch(activeProjectsProvider);
@@ -594,12 +755,13 @@ class _TransactionFormScreenState
     final materialTypes = ref.watch(materialTypesProvider);
     final labourTypes = ref.watch(labourTypesProvider);
 
-    final titleText = widget.editingTxnId != null
+    final titleText = _editingTxnId != null
         ? 'Edit ${_k.label}'
         : (_isLabourTxn ? 'Labour' : _k.label);
 
     return Scaffold(
       appBar: AppBar(title: Text(titleText)),
+      bottomNavigationBar: _recordBar(),
       body: _loadingTxn
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
@@ -850,7 +1012,7 @@ class _TransactionFormScreenState
                 const SizedBox(height: 12),
                 _CashBox(
                   value: _isMaterialBuy ? _counterPurchase : _labourPaid,
-                  enabled: _isMaterialBuy || widget.editingTxnId == null,
+                  enabled: _isMaterialBuy || _editingTxnId == null,
                   creditText: _isMaterialBuy
                       ? 'On credit — owed to the supplier'
                       : 'On credit — wages owed to the worker',
@@ -965,7 +1127,7 @@ class _TransactionFormScreenState
                 label: Text(
                   _saving
                       ? 'Saving…'
-                      : (widget.editingTxnId != null
+                      : (_editingTxnId != null
                           ? 'Update Transaction'
                           : 'Save Transaction'),
                 ),

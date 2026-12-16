@@ -317,11 +317,12 @@ class PdfGenerator {
     final doc = pw.Document();
     double running = 0;
     final tableRows = <List<String>>[
-      ['Date', 'Particulars', 'Debit (in)', 'Credit (out)', 'Balance'],
+      ['No.', 'Date', 'Particulars', 'Debit (in)', 'Credit (out)', 'Balance'],
     ];
     for (final r in d.rows) {
       running += r.debit - r.credit;
       tableRows.add([
+        r.voucherNo?.toString() ?? '',
         fmtDate(r.createdAt),
         r.description ?? '—',
         r.debit > 0 ? fmtMoney(r.debit) : '',
@@ -341,9 +342,10 @@ class PdfGenerator {
           cellAlignments: {
             0: pw.Alignment.centerLeft,
             1: pw.Alignment.centerLeft,
-            2: pw.Alignment.centerRight,
+            2: pw.Alignment.centerLeft,
             3: pw.Alignment.centerRight,
             4: pw.Alignment.centerRight,
+            5: pw.Alignment.centerRight,
           },
           data: tableRows,
         ),
@@ -363,7 +365,7 @@ class PdfGenerator {
     final doc = pw.Document();
     double running = 0;
     final tableRows = <List<String>>[
-      ['Date', 'Particulars', 'Debit', 'Credit', 'Running'],
+      ['No.', 'Date', 'Particulars', 'Debit', 'Credit', 'Running'],
     ];
     // The repository already filtered to project-attributable rows
     // (Material/Labour costs as debits, Project Revenue / Service Fee as
@@ -371,6 +373,7 @@ class PdfGenerator {
     for (final r in d.rows) {
       running += r.debit - r.credit;
       tableRows.add([
+        r.voucherNo?.toString() ?? '',
         fmtDate(r.createdAt),
         r.description ?? '—',
         r.debit > 0 ? fmtMoney(r.debit) : '',
@@ -390,9 +393,10 @@ class PdfGenerator {
           cellAlignments: {
             0: pw.Alignment.centerLeft,
             1: pw.Alignment.centerLeft,
-            2: pw.Alignment.centerRight,
+            2: pw.Alignment.centerLeft,
             3: pw.Alignment.centerRight,
             4: pw.Alignment.centerRight,
+            5: pw.Alignment.centerRight,
           },
           data: tableRows,
         ),
@@ -406,12 +410,13 @@ class PdfGenerator {
     final doc = pw.Document();
     double running = 0;
     final tableRows = <List<String>>[
-      ['Date', 'Particulars', 'Debit', 'Credit', 'Balance'],
+      ['No.', 'Date', 'Particulars', 'Debit', 'Credit', 'Balance'],
     ];
     for (final r in d.rows) {
       // For supplier payables: credits increase, debits decrease.
       running += r.credit - r.debit;
       tableRows.add([
+        r.voucherNo?.toString() ?? '',
         fmtDate(r.createdAt),
         r.description ?? '—',
         r.debit > 0 ? fmtMoney(r.debit) : '',
@@ -437,9 +442,10 @@ class PdfGenerator {
           cellAlignments: {
             0: pw.Alignment.centerLeft,
             1: pw.Alignment.centerLeft,
-            2: pw.Alignment.centerRight,
+            2: pw.Alignment.centerLeft,
             3: pw.Alignment.centerRight,
             4: pw.Alignment.centerRight,
+            5: pw.Alignment.centerRight,
           },
           data: tableRows,
         ),

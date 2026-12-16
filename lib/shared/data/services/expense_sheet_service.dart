@@ -18,6 +18,7 @@ class MaterialSheetLine {
     this.counter = false,
     this.paidFrom,
     this.memo,
+    this.transactionId,
   });
 
   final String materialType;
@@ -28,15 +29,26 @@ class MaterialSheetLine {
   final bool counter;
   final Account? paidFrom;
   final String? memo;
+
+  /// The saved transaction this line edits; null for a new line.
+  final String? transactionId;
 }
 
-/// Outcome of posting a sheet. Lines are posted in order and posting stops
-/// at the first failure, so lines `[0, saved)` are in the ledger and lines
-/// from [failedIndex] on are not. An invalid line is caught before anything
-/// is posted (then [saved] is 0).
+/// Outcome of saving a sheet. Lines are saved in order and saving stops at
+/// the first failure, so lines `[0, saved)` are in the ledger (with
+/// [transactionIds] in the same order) and lines from [failedIndex] on are
+/// not. An invalid line is caught before anything is saved (then [saved] is
+/// 0).
 class SheetPostResult {
-  const SheetPostResult(this.transactionIds, {this.failedIndex, this.error});
+  const SheetPostResult(this.transactionIds,
+      {this.voucherId, this.voucherNo, this.failedIndex, this.error});
   final List<String> transactionIds;
+
+  /// Pass back on a retry so the rest of the sheet joins the same number.
+  final String? voucherId;
+
+  /// The sheet's transaction number; null when nothing was saved.
+  final int? voucherNo;
   final int? failedIndex;
   final Object? error;
 
@@ -86,10 +98,21 @@ class ExpenseSheetService {
     ];
   }
 
+  /// Saves the sheet as one voucher — one transaction number for every
+  /// line. A new sheet passes no [voucherId]: the first line's transaction
+  /// id becomes it. A line with a [MaterialSheetLine.transactionId] edits that
+  /// transaction (keeping its number); the rest are posted into the voucher.
+  /// [removedTransactionIds] (lines deleted from a saved sheet) are soft
+  /// deleted. A retry with the same [voucherId] after a partial failure
+  /// joins the same number, so pass the returned ids back as the lines'
+  /// transaction ids to avoid posting them twice.
   Future<SheetPostResult> postMaterialSheet({
     required String projectId,
     required DateTime date,
     required List<MaterialSheetLine> lines,
+    String? voucherId,
+    List<String> removedTransactionIds = const [],
+    Set<int> unchangedLines = const {},
   }) async {
     for (var i = 0; i < lines.length; i++) {
       final err = validateMaterial(lines[i]);
@@ -98,10 +121,19 @@ class ExpenseSheetService {
             failedIndex: i, error: ArgumentError(err));
       }
     }
+    for (final id in removedTransactionIds) {
+      await _ledger.softDeleteTransaction(id, note: 'Removed from sheet');
+    }
     final times = lineTimes(date, lines.length);
     final ids = <String>[];
+    var vId = voucherId;
     for (var i = 0; i < lines.length; i++) {
       final l = lines[i];
+      final existing = l.transactionId;
+      if (existing != null && unchangedLines.contains(i)) {
+        ids.add(existing);
+        continue;
+      }
       try {
         final memo = buildMaterialMemo(
           materialType: l.materialType,
@@ -110,6 +142,24 @@ class ExpenseSheetService {
           quantity: l.quantity,
           description: l.memo,
         );
+        if (existing != null) {
+          await _ledger.updateTransaction(
+            transactionId: existing,
+            debitAccount: Accounts.materialCosts,
+            creditAccount:
+                l.counter ? l.paidFrom! : Accounts.supplierPayables,
+            amount: l.amount,
+            projectId: projectId,
+            supplierId: l.counter ? null : l.supplierId,
+            description: memo,
+            createdAt: times[i],
+            materialType: l.materialType,
+            quantity: l.quantity,
+            unit: l.uom.isNotEmpty ? MaterialUnitX.fromDb(l.uom) : null,
+          );
+          ids.add(existing);
+          continue;
+        }
         final String txnId;
         if (l.counter) {
           txnId = await _ledger.postMaterialCounter(
@@ -118,6 +168,7 @@ class ExpenseSheetService {
             paidFrom: l.paidFrom!,
             description: memo,
             createdAt: times[i],
+            voucherId: vId,
           );
         } else {
           txnId = await _ledger.postMaterialBuy(
@@ -126,8 +177,10 @@ class ExpenseSheetService {
             supplierId: l.supplierId!,
             description: memo,
             createdAt: times[i],
+            voucherId: vId,
           );
         }
+        vId ??= txnId;
         // Same v13 linkage the form writes: the inventory row shares the
         // transaction id so soft delete mirrors onto it.
         await _entities.logMaterialPurchase(
@@ -142,9 +195,20 @@ class ExpenseSheetService {
         );
         ids.add(txnId);
       } catch (e) {
-        return SheetPostResult(ids, failedIndex: i, error: e);
+        return SheetPostResult(ids,
+            voucherId: vId,
+            voucherNo: await _voucherNo(ids),
+            failedIndex: i,
+            error: e);
       }
     }
-    return SheetPostResult(ids);
+    return SheetPostResult(ids,
+        voucherId: vId, voucherNo: await _voucherNo(ids));
+  }
+
+  Future<int?> _voucherNo(List<String> ids) async {
+    if (ids.isEmpty) return null;
+    final legs = await _ledger.entriesForTransaction(ids.first);
+    return legs.firstOrNull?.voucherNo;
   }
 }

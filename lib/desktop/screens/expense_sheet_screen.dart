@@ -9,12 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bismillah_constructions/shared/core/constants.dart';
 import 'package:bismillah_constructions/shared/core/formatters.dart';
 import 'package:bismillah_constructions/shared/core/money_input.dart';
+import 'package:bismillah_constructions/shared/core/txn_memo.dart';
 import 'package:bismillah_constructions/shared/data/models/material_type_def.dart';
 import 'package:bismillah_constructions/shared/data/models/party.dart';
 import 'package:bismillah_constructions/shared/data/models/project.dart';
 import 'package:bismillah_constructions/shared/data/services/expense_sheet_service.dart';
 import 'package:bismillah_constructions/shared/providers/providers.dart';
 import 'package:bismillah_constructions/mobile/features/common/quick_add.dart';
+import 'package:bismillah_constructions/mobile/features/common/record_navigator.dart';
 import 'package:bismillah_constructions/mobile/features/common/searchable_dropdown.dart';
 
 /// Spreadsheet-style Material Buy entry for one project: pick the project
@@ -29,6 +31,11 @@ import 'package:bismillah_constructions/mobile/features/common/searchable_dropdo
 /// The sheet starts with one row; "Add row" appends another. Rows are never
 /// added implicitly (ticking Cash or typing in the last row doesn't add
 /// one). Rows left blank are ignored on save.
+///
+/// A saved sheet is one voucher with one transaction number. The record bar
+/// at the bottom (like the Access form's) steps through saved sheets and
+/// reopens one for editing: changed rows are updated, removed rows deleted,
+/// added rows posted under the same number.
 class ExpenseSheetScreen extends ConsumerStatefulWidget {
   const ExpenseSheetScreen({super.key});
 
@@ -45,6 +52,12 @@ class _SheetRow {
 
   final VoidCallback _onEdited;
   final key = UniqueKey();
+
+  /// The saved transaction this row shows; null for a row not saved yet.
+  String? txnId;
+
+  /// [print] as last loaded or saved, so only changed rows are rewritten.
+  String savedPrint = '';
   String? supplierId;
 
   /// Material type.
@@ -59,6 +72,18 @@ class _SheetRow {
 
   double get amountValue =>
       double.tryParse(amount.text.replaceAll(',', '').trim()) ?? 0;
+
+  String get print => [
+        supplierId,
+        item,
+        paid,
+        wallet?.id,
+        memo.text.trim(),
+        qty.text.trim(),
+        amountValue,
+      ].join('|');
+
+  bool get changed => txnId == null ? !isBlank : print != savedPrint;
 
   bool get isBlank =>
       supplierId == null &&
@@ -86,11 +111,30 @@ class _Col {
 }
 
 class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
-  final _formKey = GlobalKey<FormState>();
+  var _formKey = GlobalKey<FormState>();
   final List<_SheetRow> _rows = [];
   String? _projectId;
   DateTime _date = DateTime.now();
   bool _saving = false;
+  bool _loading = false;
+
+  /// The voucher on screen. Null for a new sheet until something saves.
+  String? _voucherId;
+  int? _voucherNo;
+
+  /// Saved rows removed from the sheet; deleted on the next save.
+  final List<String> _removedTxnIds = [];
+
+  /// Project and date as loaded/saved: changing either rewrites every row.
+  String _savedHeader = '';
+  String get _headerPrint => '$_projectId|${fmtDate(_date)}';
+
+  bool get _editing => _voucherNo != null;
+
+  bool get _dirty =>
+      _removedTxnIds.isNotEmpty ||
+      _rows.any((r) => r.changed) ||
+      (_editing && _headerPrint != _savedHeader);
 
   /// Below this the grid scrolls sideways rather than crushing its columns.
   static const double _minGridWidth = 1180;
@@ -111,6 +155,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   void initState() {
     super.initState();
     _ensureOneRow();
+    _savedHeader = _headerPrint;
   }
 
   @override
@@ -142,6 +187,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     setState(() {
       for (final r in gone) {
         _rows.remove(r);
+        if (r.txnId != null) _removedTxnIds.add(r.txnId!);
       }
       _ensureOneRow();
     });
@@ -179,14 +225,41 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     return m.isEmpty ? null : m;
   }
 
+  MaterialSheetLine _lineOf(_SheetRow r, List<MaterialTypeDef> types) =>
+      MaterialSheetLine(
+        materialType: r.item ?? '',
+        uom: types.firstWhereOrNull((t) => t.name == r.item)?.uom ?? '',
+        amount: r.amountValue,
+        supplierId: r.paid ? null : r.supplierId,
+        quantity: r.qty.text.trim().isEmpty
+            ? null
+            : double.tryParse(r.qty.text.replaceAll(',', '').trim()),
+        counter: r.paid,
+        paidFrom: r.paid ? r.wallet : null,
+        memo: _memoOf(r),
+        transactionId: r.txnId,
+      );
+
   Future<void> _save() async {
     if (_saving) return;
     final filled = _rows.where((r) => !r.isBlank).toList();
-    if (filled.isEmpty) {
-      _snack('Nothing to save. Fill in at least one row.');
+    if (!_dirty) {
+      _snack(filled.isEmpty
+          ? 'Nothing to save. Fill in at least one row.'
+          : 'No changes to save.');
       return;
     }
-    if (!_formKey.currentState!.validate()) {
+    if (filled.isEmpty) {
+      // Every row of a saved sheet was removed: that deletes the voucher.
+      if (!_editing || !await _confirm(
+          'Delete No. $_voucherNo?',
+          'Every row was removed, so saving deletes all '
+              '${_removedTxnIds.length} entries of this sheet.',
+          'Delete')) {
+        return;
+      }
+    }
+    if (filled.isNotEmpty && !_formKey.currentState!.validate()) {
       _snack('Fix the highlighted fields first.');
       return;
     }
@@ -197,48 +270,65 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       final svc = ExpenseSheetService(ledger, entities);
 
       final types = await ref.read(materialTypesProvider.future);
+      final headerChanged = _headerPrint != _savedHeader;
       final res = await svc.postMaterialSheet(
-        projectId: _projectId!,
+        projectId: _projectId ?? '',
         date: _date,
-        lines: [
-          for (final r in filled)
-            MaterialSheetLine(
-              materialType: r.item!,
-              uom: types.firstWhereOrNull((t) => t.name == r.item)?.uom ?? '',
-              amount: r.amountValue,
-              supplierId: r.paid ? null : r.supplierId,
-              quantity: r.qty.text.trim().isEmpty
-                  ? null
-                  : double.tryParse(r.qty.text.replaceAll(',', '').trim()),
-              counter: r.paid,
-              paidFrom: r.paid ? r.wallet : null,
-              memo: _memoOf(r),
-            ),
-        ],
+        voucherId: _voucherId,
+        removedTransactionIds: List.of(_removedTxnIds),
+        unchangedLines: {
+          for (var i = 0; i < filled.length; i++)
+            if (!headerChanged && !filled[i].changed) i,
+        },
+        lines: [for (final r in filled) _lineOf(r, types)],
       );
-
-      // Saved lines leave the sheet immediately so a retry after a partial
-      // failure can never post them twice.
-      final saved = filled.take(res.saved).toList();
-      final savedTotal = saved.fold<double>(0, (s, r) => s + r.amountValue);
-      if (saved.isNotEmpty) {
-        _removeRows(saved);
-        bumpLedger(ref);
-        final sync = await ref.read(syncServiceFutureProvider.future);
-        unawaited(sync.syncNow());
+      // Removals ran before any line (or nothing ran on a validation error).
+      if (res.failedIndex == null || res.saved > 0 || res.voucherId != null) {
+        _removedTxnIds.clear();
       }
+
+      // Saved rows remember their transaction, so a retry after a partial
+      // failure updates them instead of posting them twice.
+      for (var i = 0; i < res.saved; i++) {
+        filled[i].txnId = res.transactionIds[i];
+        filled[i].savedPrint = filled[i].print;
+      }
+      _voucherId = res.voucherId ?? _voucherId;
+      final savedTotal =
+          filled.take(res.saved).fold<double>(0, (s, r) => s + r.amountValue);
+      bumpLedger(ref);
+      final sync = await ref.read(syncServiceFutureProvider.future);
+      unawaited(sync.syncNow());
       if (!mounted) return;
       if (res.ok) {
-        _snack('Saved ${res.saved} ${res.saved == 1 ? 'entry' : 'entries'} '
-            '· ${fmtMoney(savedTotal)}');
+        final wasEditing = _editing;
+        final no = res.voucherNo ?? _voucherNo;
+        if (filled.isEmpty) {
+          _snack('No. $no deleted.');
+          _newSheet();
+        } else if (wasEditing) {
+          _snack('No. $no updated · ${fmtMoney(savedTotal)}');
+          await _loadVoucher(no!);
+        } else {
+          _snack('Saved as No. $no · ${res.saved} '
+              '${res.saved == 1 ? 'entry' : 'entries'} · '
+              '${fmtMoney(savedTotal)}');
+          _newSheet();
+        }
       } else {
+        if (res.saved > 0) {
+          setState(() {
+            _voucherNo = res.voucherNo;
+            _savedHeader = _headerPrint;
+          });
+        }
         final err = res.error is ArgumentError
             ? (res.error as ArgumentError).message
             : res.error;
         _snack(
           '${res.saved == 0 ? 'Nothing saved' : 'Saved ${res.saved} of ${filled.length}'}'
           '. Entry ${res.failedIndex! + 1} failed: $err. '
-          'Unsaved rows are still in the sheet; fix them and Save again.',
+          'Fix it and Save again; saved rows will not be posted twice.',
           long: true,
         );
       }
@@ -249,24 +339,186 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     }
   }
 
-  Future<void> _clearAll() async {
-    final ok = await showDialog<bool>(
+  Future<bool> _confirm(String title, String body, String ok) async {
+    final res = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear the sheet?'),
-        content: const Text(
-            'All unsaved rows will be removed. Saved entries are not affected.'),
+        title: Text(title),
+        content: Text(body),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Clear')),
+              onPressed: () => Navigator.pop(ctx, true), child: Text(ok)),
         ],
       ),
     );
-    if (ok == true && mounted) _removeRows(List.of(_rows));
+    return res == true && mounted;
+  }
+
+  Future<void> _clearAll() async {
+    if (_editing) {
+      if (await _confirm('Undo changes?',
+          'The sheet goes back to No. $_voucherNo as it was saved.', 'Undo')) {
+        await _loadVoucher(_voucherNo!);
+      }
+      return;
+    }
+    if (await _confirm('Clear the sheet?',
+        'All unsaved rows will be removed. Saved entries are not affected.',
+        'Clear')) {
+      _removeRows(List.of(_rows));
+    }
+  }
+
+  /// Replaces every row (disposing the old ones after the frame).
+  void _replaceRows(List<_SheetRow> rows) {
+    final gone = List.of(_rows);
+    _rows
+      ..clear()
+      ..addAll(rows);
+    _ensureOneRow();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final r in gone) {
+        r.dispose();
+      }
+    });
+  }
+
+  /// A blank sheet for a new voucher (the Access "new record").
+  void _newSheet() {
+    setState(() {
+      _replaceRows([]);
+      _removedTxnIds.clear();
+      _voucherId = null;
+      _voucherNo = null;
+      _date = DateTime.now();
+      _savedHeader = _headerPrint;
+      _formKey = GlobalKey<FormState>();
+    });
+  }
+
+  Future<bool> _okToLeave() async {
+    if (!_dirty) return true;
+    return _confirm('Discard changes?',
+        'This sheet has changes that are not saved yet.', 'Discard');
+  }
+
+  Future<void> _go(Future<void> Function() move) async {
+    if (_saving || _loading) return;
+    if (!await _okToLeave()) return;
+    await move();
+  }
+
+  /// Opens saved sheet [no] for editing, one row per transaction.
+  Future<void> _loadVoucher(int no) async {
+    setState(() => _loading = true);
+    try {
+      final ledger = await ref.read(ledgerRepoProvider.future);
+      final index = await ref.read(voucherIndexProvider.future);
+      final types = await ref.read(materialTypesProvider.future);
+      final wallets = await ref.read(cashLikeAccountsProvider.future);
+      final txns = recordsOf(index, TxnKind.materialBuy)
+          .where((t) => t.voucherNo == no)
+          .toList();
+      if (txns.isEmpty) {
+        _snack('No. $no has no material entries left.');
+        return;
+      }
+      final rows = <_SheetRow>[];
+      String? projectId;
+      DateTime? date;
+      for (final t in txns) {
+        final legs = await ledger.entriesForTransaction(t.transactionId);
+        final dr = legs.firstWhereOrNull((e) => e.debit > 0);
+        final cr = legs.firstWhereOrNull((e) => e.credit > 0);
+        if (dr == null || cr == null) continue;
+        final item = await ledger.materialItemForTransaction(t.transactionId);
+        projectId ??= dr.projectId;
+        date ??= dr.createdAt.toLocal();
+        final r = _SheetRow(_onRowEdited)..txnId = t.transactionId;
+        final wallet = wallets.firstWhereOrNull((w) => w.id == cr.accountId);
+        r.paid = cr.accountId != Accounts.supplierPayables.id;
+        r.wallet = r.paid ? wallet : null;
+        r.supplierId = r.paid ? null : dr.supplierId;
+        r.item = item?.materialType;
+        if (item?.quantity != null) r.qty.text = trimZero(item!.quantity!);
+        r.amount.text = trimZero(dr.debit);
+        r.memo.text = (item == null
+                ? dr.description
+                : materialNoteFromMemo(
+                    dr.description,
+                    materialType: item.materialType,
+                    uom: types
+                            .firstWhereOrNull(
+                                (x) => x.name == item.materialType)
+                            ?.uom ??
+                        '',
+                    amount: dr.debit,
+                    quantity: item.quantity,
+                  )) ??
+            '';
+        r.savedPrint = r.print;
+        rows.add(r);
+      }
+      if (!mounted) return;
+      setState(() {
+        _replaceRows(rows);
+        _removedTxnIds.clear();
+        _voucherId = txns.first.voucherId;
+        _voucherNo = no;
+        _projectId = projectId;
+        _date = date ?? DateTime.now();
+        _savedHeader = _headerPrint;
+        _formKey = GlobalKey<FormState>();
+      });
+    } catch (e) {
+      if (mounted) _snack('Could not open No. $no: $e', long: true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Widget _recordBar() {
+    final index = ref.watch(voucherIndexProvider).valueOrNull ?? const [];
+    final numbers = <int>[];
+    for (final t in recordsOf(index, TxnKind.materialBuy)) {
+      if (numbers.isEmpty || numbers.last != t.voucherNo) {
+        numbers.add(t.voucherNo);
+      }
+    }
+    final pos = _voucherNo == null ? -1 : numbers.indexOf(_voucherNo!);
+    final busy = _saving || _loading;
+    void open(int i) => _go(() => _loadVoucher(numbers[i]));
+    return RecordNavigatorBar(
+      number: _voucherNo,
+      position: pos < 0 ? null : pos + 1,
+      count: numbers.length,
+      noun: 'Material Buy',
+      onFirst: busy || numbers.isEmpty || pos == 0 ? null : () => open(0),
+      onPrevious: busy || numbers.isEmpty || pos == 0
+          ? null
+          : () => open(pos < 0 ? numbers.length - 1 : pos - 1),
+      onNext: busy || pos < 0
+          ? null
+          : () => pos + 1 < numbers.length
+              ? open(pos + 1)
+              : _go(() async => _newSheet()),
+      onLast: busy || numbers.isEmpty || pos == numbers.length - 1
+          ? null
+          : () => open(numbers.length - 1),
+      onNew: busy || !_editing ? null : () => _go(() async => _newSheet()),
+      onGoTo: busy
+          ? null
+          : (no) => _go(() => openTransactionNumber(
+                context,
+                ref,
+                no,
+                family: TxnKind.materialBuy,
+                onSameForm: (t) => _loadVoucher(t.voucherNo),
+              )),
+    );
   }
 
   // ── Quick add ─────────────────────────────────────────────────────────
@@ -365,7 +617,10 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
     );
 
     return Scaffold(
-      body: Theme(
+      bottomNavigationBar: _recordBar(),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Theme(
         data: theme.copyWith(
           inputDecorationTheme: dense,
           dropdownMenuTheme: theme.dropdownMenuTheme
@@ -429,6 +684,20 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SizedBox(
+            width: 110,
+            child: InputDecorator(
+              decoration: const InputDecoration(labelText: 'No.'),
+              child: Text(
+                _voucherNo?.toString() ?? 'New',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: _voucherNo == null ? scheme.onSurfaceVariant : null,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             flex: 3,
             child: SearchableDropdown<String>(
@@ -728,20 +997,26 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
           ),
           const SizedBox(width: 12),
           OutlinedButton.icon(
-            onPressed: _saving || count == 0 ? null : _clearAll,
-            icon: const Icon(Icons.clear_all),
-            label: const Text('Clear'),
+            onPressed: _saving || (_editing ? !_dirty : count == 0)
+                ? null
+                : _clearAll,
+            icon: Icon(_editing ? Icons.undo : Icons.clear_all),
+            label: Text(_editing ? 'Undo changes' : 'Clear'),
           ),
           const SizedBox(width: 10),
           FilledButton.icon(
-            onPressed: _saving || count == 0 ? null : _save,
+            onPressed: _saving || !_dirty ? null : _save,
             icon: _saving
                 ? const SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.save_outlined),
-            label: Text(count == 0 ? 'Save all' : 'Save all ($count)'),
+            label: Text(_editing
+                ? 'Save changes'
+                : count == 0
+                    ? 'Save all'
+                    : 'Save all ($count)'),
           ),
         ],
       ),

@@ -58,7 +58,7 @@ void main() {
       await tester.runAsync(() async {
         db = await openDatabase(
           inMemoryDatabasePath,
-          version: 23,
+          version: 24,
           onCreate: (d, v) async => LocalDb.instance.applySchemaForTests(d),
         );
         await db.insert('app_settings',

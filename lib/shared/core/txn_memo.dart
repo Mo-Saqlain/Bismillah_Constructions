@@ -48,3 +48,26 @@ String? buildLabourMemo({
   ].join(' · ');
   return memo.isEmpty ? null : memo;
 }
+
+/// The operator's own note inside a saved material memo — what
+/// [buildMaterialMemo] was given as `description`. Editing loads this back
+/// into the note field so saving again doesn't wrap the memo twice. A memo
+/// that doesn't start with the generated part (written by hand or by an
+/// older version) is returned whole.
+String? materialNoteFromMemo(
+  String? memo, {
+  required String materialType,
+  required String uom,
+  required double amount,
+  double? quantity,
+}) {
+  if (memo == null || memo.isEmpty) return null;
+  final prefix = buildMaterialMemo(
+      materialType: materialType, uom: uom, amount: amount, quantity: quantity);
+  if (memo == prefix) return null;
+  if (memo.startsWith('$prefix · ')) {
+    final note = memo.substring(prefix.length + 3);
+    return note.isEmpty ? null : note;
+  }
+  return memo;
+}

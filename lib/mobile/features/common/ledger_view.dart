@@ -8,6 +8,9 @@ import 'package:bismillah_constructions/shared/core/theme.dart';
 /// increase a bank balance but credits increase a supplier payable).
 class LedgerRow {
   final String? transactionId;
+
+  /// Transaction number, the one each form's record bar finds it by.
+  final int? number;
   final DateTime date;
   final String memo;
   final double debit;
@@ -16,6 +19,7 @@ class LedgerRow {
 
   const LedgerRow({
     this.transactionId,
+    this.number,
     required this.date,
     required this.memo,
     required this.debit,
@@ -128,6 +132,7 @@ class LedgerView extends StatelessWidget {
                 children: [
                   Row(
                     children: [
+                      const _H('No.', flex: 2),
                       const _H('Date', flex: 3),
                       _H(particularsHeader, flex: 5),
                       _H(debitHeader, flex: 2, right: true),
@@ -146,6 +151,7 @@ class LedgerView extends StatelessWidget {
                           // them to the vertical centre of a tall row.
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            _C(r.number?.toString() ?? '', flex: 2),
                             _C(fmtDate(r.date), flex: 3),
                             _C(r.memo, flex: 5, wrap: true),
                             _C(
@@ -190,7 +196,7 @@ class LedgerView extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(
                       children: [
-                        const _C('', flex: 3),
+                        const _C('', flex: 5),
                         const _C('TOTAL', flex: 5, bold: true),
                         _C(
                           fmtMoney(totalDebits),

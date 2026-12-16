@@ -371,3 +371,36 @@ class ProjectReconciliation {
   /// Net cash position from project = inflow − supplier obligations (paid + open).
   double get savings => projectInflow - (supplierPaid + supplierPayables);
 }
+
+/// One transaction as the record navigator sees it: its number and which
+/// form it belongs to. A voucher is every [VoucherTxn] sharing [voucherNo].
+class VoucherTxn {
+  final String transactionId;
+  final int voucherNo;
+  final String voucherId;
+
+  /// Form family (see `txnFormFamily`) — Material Buy also covers counter
+  /// purchases, Labour on Credit also covers Labour Payment.
+  final TxnKind kind;
+
+  /// Opening balances are edited from the party / project / bank screen,
+  /// not from a transaction form.
+  final bool isOpening;
+  final bool isReversal;
+  final bool isDeleted;
+  final DateTime createdAt;
+
+  const VoucherTxn({
+    required this.transactionId,
+    required this.voucherNo,
+    required this.voucherId,
+    required this.kind,
+    required this.isOpening,
+    required this.isReversal,
+    required this.isDeleted,
+    required this.createdAt,
+  });
+
+  /// Opened by a transaction form (not an opening balance or reversal).
+  bool get hasForm => !isOpening && !isReversal;
+}
