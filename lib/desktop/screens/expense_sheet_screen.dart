@@ -148,6 +148,8 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
   static const double _minGridWidth = 1180;
   static const double _gap = 6;
 
+  final _gridScroll = ScrollController();
+
   static const _cols = [
     _Col('#', width: 34, center: true),
     _Col('Supplier', flex: 6),
@@ -168,6 +170,7 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
 
   @override
   void dispose() {
+    _gridScroll.dispose();
     for (final r in _rows) {
       r.dispose();
     }
@@ -649,66 +652,98 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
         ),
         child: Form(
           key: _formKey,
-          child: LayoutBuilder(builder: (context, c) {
-            final width = math.max(c.maxWidth, _minGridWidth);
-            final body = SizedBox(
-              width: width,
-              height: c.maxHeight,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_locked) _lockedBanner(scheme),
-                  ExcludeFocus(
-                    excluding: _locked,
-                    child: AbsorbPointer(
-                        absorbing: _locked, child: _header(scheme, projects)),
+          // Only the grid scrolls sideways. The banner and footer hold Edit and
+          // Save, which must stay on screen however narrow the window is.
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_locked) _lockedBanner(scheme),
+              LayoutBuilder(
+                builder: (context, c) => ExcludeFocus(
+                  excluding: _locked,
+                  child: AbsorbPointer(
+                    absorbing: _locked,
+                    child: _header(
+                        scheme, projects, c.maxWidth < _minGridWidth),
                   ),
-                  _columnHeader(scheme),
-                  Expanded(
-                    child: ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                      itemCount: _rows.length + 1,
-                      itemBuilder: (_, i) => i == _rows.length
-                          ? Align(
-                              alignment: Alignment.centerLeft,
-                              child: OutlinedButton.icon(
-                                onPressed: _saving || _locked ? null : _addRow,
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add row'),
-                              ),
-                            )
-                          : KeyedSubtree(
-                        key: _rows[i].key,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          // Per row, so the list still scrolls when locked.
-                          child: ExcludeFocus(
-                            excluding: _locked,
-                            child: AbsorbPointer(
-                              absorbing: _locked,
-                              child: _rowView(
-                                  i, _rows[i], parties, wallets, materialTypes),
-                            ),
-                          ),
-                        ),
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, c) => Scrollbar(
+                    controller: _gridScroll,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: _gridScroll,
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: math.max(c.maxWidth, _minGridWidth),
+                        height: c.maxHeight,
+                        child: _grid(
+                            scheme, parties, wallets, materialTypes),
                       ),
                     ),
                   ),
-                  _footer(scheme, filled.length, total, paidNow),
-                ],
+                ),
               ),
-            );
-            return width > c.maxWidth
-                ? SingleChildScrollView(
-                    scrollDirection: Axis.horizontal, child: body)
-                : body;
-          }),
+              _footer(scheme, filled.length, total, paidNow),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _header(ColorScheme scheme, List<Project> projects) {
+  Widget _grid(
+    ColorScheme scheme,
+    List<Party> parties,
+    List<Account> wallets,
+    List<MaterialTypeDef> materialTypes,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _columnHeader(scheme),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+              itemCount: _rows.length + 1,
+              itemBuilder: (_, i) => i == _rows.length
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: _saving || _locked ? null : _addRow,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add row'),
+                      ),
+                    )
+                  : KeyedSubtree(
+                      key: _rows[i].key,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        // Per row, so the list still scrolls when locked.
+                        child: ExcludeFocus(
+                          excluding: _locked,
+                          child: AbsorbPointer(
+                            absorbing: _locked,
+                            child: _rowView(
+                                i, _rows[i], parties, wallets, materialTypes),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ],
+      );
+
+  static const _help =
+      'Rows are on credit unless you tick Cash — then pick the '
+      'wallet it was paid from. Use + to add a missing '
+      'supplier, material or wallet. Pay a labour contractor by '
+      'picking their name as the material and ticking Cash.';
+
+  Widget _header(ColorScheme scheme, List<Project> projects, bool narrow) {
     if (_projectId != null && !projects.any((p) => p.id == _projectId)) {
       _projectId = null;
     }
@@ -759,19 +794,21 @@ class _ExpenseSheetScreenState extends ConsumerState<ExpenseSheetScreen> {
             ),
           ),
           const SizedBox(width: 16),
-          Expanded(
-            flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Rows are on credit unless you tick Cash — then pick the '
-                'wallet it was paid from. Use + to add a missing '
-                'supplier, material or wallet. Pay a labour contractor by '
-                'picking their name as the material and ticking Cash.',
-                style: Theme.of(context).textTheme.bodySmall,
+          // Wrapped into a narrow window the help would squeeze out the rows.
+          if (narrow)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Tooltip(message: _help, child: Icon(Icons.info_outline)),
+            )
+          else
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child:
+                    Text(_help, style: Theme.of(context).textTheme.bodySmall),
               ),
             ),
-          ),
         ],
       ),
     );

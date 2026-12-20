@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,13 +26,25 @@ Future<void> main() async {
   // Hide the native Windows title bar; the app draws its own (WindowBar),
   // merged with the app bar, with its own minimize / maximize / close.
   await windowManager.ensureInitialized();
+  // The runner opens at 1360x820, larger than many laptop screens (1366x768,
+  // or 1080p at 150% scaling), which pushes buttons off the edge. Fill the
+  // screen there instead.
+  final display = PlatformDispatcher.instance.displays.firstOrNull;
+  final screen = display == null || display.devicePixelRatio <= 0
+      ? const Size(1920, 1080)
+      : display.size / display.devicePixelRatio;
+  final tooSmall = screen.width < 1380 || screen.height < 880;
   await windowManager.waitUntilReadyToShow(
-    const WindowOptions(
+    WindowOptions(
       title: 'Bismillah Constructions',
       titleBarStyle: TitleBarStyle.hidden,
-      minimumSize: Size(960, 600),
+      minimumSize: Size(
+        math.min(960, screen.width),
+        math.min(600, screen.height),
+      ),
     ),
     () async {
+      if (tooSmall) await windowManager.maximize();
       await windowManager.show();
       await windowManager.focus();
     },

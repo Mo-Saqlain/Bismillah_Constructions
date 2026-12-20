@@ -195,4 +195,36 @@ void main() {
       expect(index.map((t) => t.voucherNo).toSet(), {1});
     });
   });
+
+  testWidgets('Edit stays on screen when the window is narrow',
+      (tester) async {
+    await setUpDb(tester);
+    tester.view.physicalSize = const Size(752, 520);
+    await tester.runAsync(() async {
+      await entities.addMaterialType('Cement', uom: 'bag');
+      await ExpenseSheetService(ledger, entities).postMaterialSheet(
+        projectId: projectId,
+        date: DateTime(2026, 12, 10, 9),
+        lines: [
+          MaterialSheetLine(
+              materialType: 'Cement', amount: 1000, supplierId: supplierId),
+        ],
+      );
+    });
+    await pump(tester, const ExpenseSheetScreen());
+    await tester.tap(find.byTooltip('Previous record'));
+    await settle(tester, 25);
+
+    final edits = find.text('Edit');
+    expect(edits, findsNWidgets(2));
+    for (var i = 0; i < 2; i++) {
+      final r = tester.getRect(edits.at(i));
+      expect(r.right, lessThan(752));
+      expect(r.bottom, lessThan(520));
+    }
+    await tester.tap(find.widgetWithText(FilledButton, 'Edit'));
+    await tester.pump();
+    expect(find.text('Save changes').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

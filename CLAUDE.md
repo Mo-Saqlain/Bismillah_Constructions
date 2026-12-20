@@ -366,7 +366,7 @@ Setup `installer/bismillah.iss`).
 
 ## Test-running notes
 
-- `flutter test` runs everything (currently 176 tests).
+- `flutter test` runs everything (currently 184 tests).
 - Tests use `sqflite_common_ffi` with an in-memory or temp-file DB.
   Schema is applied via `LocalDb.applySchemaForTests` so production
   migrations are exercised on every run.
