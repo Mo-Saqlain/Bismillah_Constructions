@@ -10,7 +10,10 @@
 ; menu + optional desktop shortcuts, and registers an uninstaller.
 
 #define MyAppName "Bismillah Constructions"
-#define MyAppVersion "1.0.0"
+; scripts\build_windows.ps1 passes the pubspec version with /DMyAppVersion.
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.1"
+#endif
 #define MyAppPublisher "Bismillah Constructions"
 #define MyAppExeName "bismillah_constructions.exe"
 
@@ -33,6 +36,12 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; Per-machine install (Program Files) needs admin; installer will prompt.
 PrivilegesRequired=admin
+; A running copy locks its exe and DLLs, which makes an upgrade fail. Setup
+; offers to close it; force covers a copy that doesn't respond.
+CloseApplications=force
+RestartApplications=no
+; Keeps "Setup Log *.txt" in %TEMP% so a failed install can be diagnosed.
+SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

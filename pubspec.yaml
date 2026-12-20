@@ -1,7 +1,10 @@
 name: bismillah_constructions
 description: "Bismillah — offline-first double-entry ledger for construction projects."
 publish_to: 'none'
-version: 1.0.0+2
+# Raise the build number (after +) for every release: Android refuses to
+# install over a higher one. It jumped from 2 to 10001 to clear the 1002-4002
+# codes that --split-per-abi APKs of build 2 carry.
+version: 1.0.1+10001
 
 environment:
   sdk: ^3.11.5

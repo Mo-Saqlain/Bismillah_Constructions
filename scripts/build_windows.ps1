@@ -58,7 +58,8 @@ if (-not $iscc) {
 }
 
 Write-Host "==> Compiling installer with $iscc" -ForegroundColor Cyan
-& $iscc (Join-Path $repoRoot 'installer\bismillah.iss')
+$version = (Select-String -Path (Join-Path $repoRoot 'pubspec.yaml') -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+& $iscc "/DMyAppVersion=$version" (Join-Path $repoRoot 'installer\bismillah.iss')
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
 $out = Join-Path $repoRoot 'installer\output\BismillahConstructionsSetup.exe'
